@@ -1,735 +1,610 @@
-/**
- * מערכת נוכחות השתלמויות - פסג"ה חדרה
- * ============================================
- * קובץ זה מכיל את כל הלוגיקה של האפליקציה.
- * המערכת עצמאית לגמרי: היא לא קוראת דבר מהקטלוג "מידע על פתרונות למידה".
- * הרכזים מנוהלים בטאב "רכזים" בקובץ המאסטר, ופרטי ההשתלמות מוזנים ידנית במסך הרכז.
- */
-
-// ============ הגדרות (עדכני כאן אם צריך) ============
-const MASTER_SS_ID = '1_O4zlDHD4iAGfQvhIbxPZkCuh4EqIoOqC48Ep080aI4'; // קובץ המאסטר הסגור (נוכחות)
-const COURSES_INDEX_SHEET = 'קורסים';
-const COORDINATORS_SHEET = 'רכזים'; // שם רכז | מייל - מנוהל ידנית
-const MATZPEN_SHEET = 'דוח מצפן'; // מס' פתרון למידה | שם פתרון הלמידה - מתעדכן מהעלאת דוח מצפן במסך הרכז
-const FIXED_COLS = 4; // ת"ז | שם | דוא"ל | פסגה
-const PUBLIC_APP_URL = 'https://pisga-hadera.github.io/attendance/'; // הכתובת הציבורית של האפליקציה (GitHub Pages)
-
-// ============ ניתוב האפליקציה ============
-// האפליקציה עצמה מתארחת באתר חיצוני (GitHub Pages) וקוראת ל-doPost למטה.
-// הכתובת של ה-/exec עצמה מציגה רק הודעה.
-function doGet() {
-  const html = '<div dir="rtl" style="font-family:Arial,sans-serif;text-align:center;padding:48px 20px;">' +
-    '<p>מערכת הנוכחות עברה לכתובת חדשה:</p>' +
-    '<p><a href="' + PUBLIC_APP_URL + '">' + PUBLIC_APP_URL + '</a></p></div>';
-  return HtmlService.createHtmlOutput(html).setTitle('נוכחות השתלמויות - פסג"ה חדרה');
+<!DOCTYPE html>
+<html dir="rtl" lang="he">
+<head>
+<meta charset="utf-8">
+<title>ניהול - נוכחות השתלמויות פסג"ה חדרה</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --pg-orange:       #F9A349;
+  --pg-turquoise:    #6ECBD9;
+  --pg-coral:        #F16E60;
+  --pg-deep-teal:    #52A9B6;
+  --pg-orange-ink:   #A85410;
+  --pg-teal-ink:     #256069;
+  --pg-coral-ink:    #A82E20;
+  --pg-teal-solid:   #2E7580;
+  --pg-text:         #2A2B2D;
+  --pg-body:         #4A4C4F;
+  --pg-muted:        #6B6E71;
+  --pg-on-orange:    #3D2A12;
+  --pg-on-turquoise: #123338;
+  --pg-tint:         #DDE8EB;
+  --pg-orange-tint:  #FEF6EC;
+  --pg-teal-tint:    #EDF9FB;
+  --pg-surface:      #F7F8F8;
+  --pg-border:       #E3E6E7;
+  --pg-bg:           #FFFFFF;
+  --pg-wa:           #1F8A4C;
+  --pg-radius-sm: 8px;
+  --pg-radius:    16px;
+  --pg-radius-lg: 24px;
+  --pg-radius-pill: 999px;
+  --pg-font-head: 'Rubik', 'Assistant', 'Arial Hebrew', sans-serif;
+  --pg-font-body: 'Assistant', 'Rubik', 'Arial Hebrew', sans-serif;
 }
-
-/**
- * בדיקת סיסמת הניהול של מסך הרכז. הסיסמה נשמרת ב-Script Properties
- * (הגדרות הפרויקט ← Script Properties) תחת המפתח ADMIN_PASSWORD.
- */
-function verifyAdminPassword(pwd) {
-  const stored = PropertiesService.getScriptProperties().getProperty('ADMIN_PASSWORD');
-  if (!stored) return false; // אם לא הוגדרה סיסמה, נועלים כברירת מחדל
-  const cache = CacheService.getScriptCache();
-  const fails = Number(cache.get('adminFails') || 0);
-  if (fails >= 10) throw new Error('יותר מדי ניסיונות שגויים. נסי שוב בעוד כ-10 דקות.');
-  const ok = (pwd === stored);
-  if (!ok) cache.put('adminFails', String(fails + 1), 600); // 10 ניסיונות שגויים = נעילה ל-10 דקות
-  return ok;
-}
-
-function requireAdmin_(pwd) {
-  if (!verifyAdminPassword(pwd)) throw new Error('סיסמת הניהול שגויה.');
-}
-
-// ============ API ל-JSON ============
-// הדפדפן שולח POST לכתובת ה-/exec עם גוף JSON בצורה {action, params}, ומקבל חזרה {ok, data} או {ok:false, error}.
-// בכוונה לא נשלחות ת"ז לדפדפן: משתתפים מזוהים שם לפי מספר סידורי (k) בלבד.
-function doPost(e) {
-  let out;
-  try {
-    const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    out = { ok: true, data: handleApi_(req.action, req.params || {}) };
-  } catch (err) {
-    out = { ok: false, error: (err && err.message) ? err.message : String(err) };
-  }
-  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
-}
-
-function handleApi_(action, p) {
-  switch (action) {
-    // --- מסך המנחה (פתוח, בלי סיסמה) ---
-    case 'searchCourses': return searchCourses(p.query);
-    case 'getCourseAttendanceData': return apiGetCourseAttendanceData_(p.tabName);
-    case 'getAttendanceForDate': return apiGetAttendanceForDate_(p.tabName, p.dateStr);
-    case 'submitAttendance': return apiSubmitAttendance_(p.tabName, p.dateStr, p.attendance || {});
-    // --- מסך הרכז (דורש סיסמה בכל בקשה) ---
-    case 'verifyAdminPassword': return verifyAdminPassword(p.pwd);
-    case 'getCoordinators': requireAdmin_(p.pwd); return getCoordinators_().map(c => ({ name: c.name }));
-    case 'createCourseFromUpload': requireAdmin_(p.pwd); return createCourseFromUpload(p);
-    case 'createDemoCourse': requireAdmin_(p.pwd); return createDemoCourse();
-    case 'getMatzpenCourses': requireAdmin_(p.pwd); return getMatzpenCourses_();
-    case 'uploadMatzpenReport': requireAdmin_(p.pwd); return uploadMatzpenReport_(p.base64, p.mimeType, p.fileName);
-    case 'listCourses': requireAdmin_(p.pwd); return listCourses_();
-    case 'getCourseDates': requireAdmin_(p.pwd); return getCourseAttendanceData(p.tabName).existingDates;
-    case 'resendMatzpenFile': requireAdmin_(p.pwd); return resendMatzpenFile_(p.tabName, p.dateStr);
-    default: throw new Error('פעולה לא מוכרת: ' + action);
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --pg-bg: #16191B; --pg-surface: #1F2325; --pg-border: #33383B;
+    --pg-tint: #1A2124; --pg-orange-tint: #2A1F14; --pg-teal-tint: #14262A;
+    --pg-text: #F2F4F4; --pg-body: #C9CCCE; --pg-muted: #9BA0A3;
+    --pg-orange-ink: #F9A349; --pg-teal-ink: #6ECBD9; --pg-coral-ink: #F16E60;
   }
 }
-
-function apiGetCourseAttendanceData_(tabName) {
-  const d = getCourseAttendanceData(tabName);
-  return {
-    participants: d.participants.map((p, i) => ({ k: String(i), name: p.name })), // בלי ת"ז
-    existingDates: d.existingDates,
-    todayStr: d.todayStr
-  };
+* { box-sizing: border-box; }
+body { font-family: var(--pg-font-body); background: var(--pg-tint); margin:0; direction: rtl; color: var(--pg-text); }
+.pg-header {
+  display:flex; align-items:center; justify-content:space-between; padding: 16px 20px;
+  background: var(--pg-bg); border-bottom: 1px solid var(--pg-border);
 }
-
-function apiGetAttendanceForDate_(tabName, dateStr) {
-  const d = getCourseAttendanceData(tabName);
-  const byId = getAttendanceForDate(tabName, dateStr).marks;
-  const marks = {};
-  d.participants.forEach((p, i) => { marks[String(i)] = byId[p.id] || ''; });
-  return { marks: marks };
+.pg-header .pg-textlogo { font-family: var(--pg-font-head); font-weight:700; font-size:1.125rem; color: var(--pg-teal-ink); }
+#lockBox .pg-textlogo { display:block; margin: 0 auto 14px; font-family: var(--pg-font-head); font-weight:700; font-size:1.125rem; color: var(--pg-teal-ink); }
+.pg-admin-link {
+  display:flex; align-items:center; gap:6px; text-decoration:none; color: var(--pg-teal-ink);
+  font-size:0.8125rem; font-weight:600; background: var(--pg-teal-tint); padding:7px 12px;
+  border-radius: var(--pg-radius-pill); white-space:nowrap;
 }
+.wrap { max-width: 520px; margin: 0 auto; padding: 24px 16px 80px; position:relative; }
+h1 { font-family: var(--pg-font-head); font-weight:700; color: var(--pg-text);
+  font-size: clamp(1.3rem, 5vw, 1.6rem); text-align:center; margin: 8px 0 0; }
+h2.card-title { font-family: var(--pg-font-head); font-size:1.125rem; color: var(--pg-teal-ink); margin:0 0 4px; }
+.pg-seam { height:4px; border:0; border-radius:2px; margin: 14px 0 22px;
+  background: linear-gradient(to left, var(--pg-orange) 50%, var(--pg-turquoise) 50%); }
+.card { background: var(--pg-bg); border-radius: var(--pg-radius-lg); padding: 22px; margin-bottom: 18px;
+  box-shadow: 0 2px 8px rgba(37,96,105,.08), 0 12px 32px rgba(37,96,105,.06); }
+label { display:block; font-size:0.9375rem; font-weight:600; color: var(--pg-body); margin: 14px 0 6px; }
+label .opt { font-weight:400; color: var(--pg-muted); font-size:0.8125rem; }
+input[type=text], input[type=email], input[type=password], input[type=file], select {
+  width:100%; box-sizing:border-box; padding:12px 14px; border:1px solid var(--pg-border);
+  border-radius: var(--pg-radius-sm); font-size:1.0625rem; font-family: var(--pg-font-body);
+  background: var(--pg-surface); color: var(--pg-text);
+}
+input:focus, select:focus { outline:2px solid var(--pg-turquoise); outline-offset:1px; }
+button.pg-btn, a.pg-btn {
+  display:block; text-align:center; text-decoration:none;
+  font-family: var(--pg-font-body); font-weight:700; font-size:1.0625rem; border:none; cursor:pointer;
+  border-radius: var(--pg-radius-pill); padding: 14px 20px; width:100%; margin-top:16px;
+  transition: transform .08s ease;
+}
+button.pg-btn:active, a.pg-btn:active { transform: scale(0.98); }
+.pg-btn.primary { background: var(--pg-orange); color: var(--pg-on-orange); }
+.pg-btn.primary:disabled { opacity:.55; cursor:default; }
+.pg-btn.secondary { background: var(--pg-teal-tint); color: var(--pg-teal-ink); font-size:0.9375rem; padding:11px 16px; }
+.pg-btn.ghost { background: transparent; border:1.5px dashed var(--pg-teal-ink); color: var(--pg-teal-ink); font-size:0.9375rem; padding:11px 16px; }
+.pg-btn.wa { background: var(--pg-wa); color:#fff; font-size:0.9375rem; padding:11px 16px; }
+.btn-row { display:flex; gap:10px; }
+.btn-row > * { flex:1; }
+.msg { margin-top:14px; padding:14px 16px; border-radius: var(--pg-radius); font-size:0.9375rem; font-weight:600; overflow-wrap:anywhere; }
+.msg.ok { background: var(--pg-orange-tint); color: var(--pg-orange-ink); }
+.msg.err { background: #FBEAEA; color: var(--pg-coral-ink); }
+.msg.warn { background: #FFF4D6; color: #7A5300; }
+.msg a { color: inherit; }
+.spinner { display:none; text-align:center; margin-top:12px; font-size:0.9375rem; color: var(--pg-muted); }
+#lockOverlay { position:fixed; inset:0; background: var(--pg-tint); display:flex; align-items:center; justify-content:center; z-index:50; padding:16px; }
+#lockBox { background: var(--pg-bg); border-radius: var(--pg-radius-lg); box-shadow: 0 12px 32px rgba(37,96,105,.15); padding:32px; width:100%; max-width:300px; text-align:center; }
+#lockBox h2 { color: var(--pg-teal-ink); font-family: var(--pg-font-head); font-size:1.15rem; margin-top:0; }
+#mainContent { display:none; }
+hr.divider { border:0; border-top:1px solid var(--pg-border); margin:22px 0; }
+.small-note { font-size:0.8125rem; color: var(--pg-muted); text-align:center; margin-top:8px; }
+.pg-brand { text-decoration:none; display:flex; align-items:center; }
+.pg-logo { height:40px; display:block; }
+.ac-wrap { position:relative; }
+fieldset:disabled label, fieldset:disabled input, fieldset:disabled button { opacity:.5; }
+.spin { display:inline-block; width:18px; height:18px; border:3px solid currentColor; border-top-color:transparent;
+  border-radius:50%; animation: pgspin .8s linear infinite; vertical-align:-3px; margin-inline-end:8px; }
+@keyframes pgspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2s; } }
+.ac-list { position:absolute; inset-inline:0; top:100%; z-index:20; margin-top:4px; background: var(--pg-bg);
+  border:1px solid var(--pg-border); border-radius: var(--pg-radius-sm); box-shadow: 0 8px 24px rgba(37,96,105,.15);
+  max-height:280px; overflow-y:auto; display:none; }
+.ac-item { padding:10px 14px; cursor:pointer; border-bottom:1px solid var(--pg-border); font-size:0.9375rem; }
+.ac-item:last-child { border-bottom:none; }
+.ac-item:hover, .ac-item.active { background: var(--pg-teal-tint); }
+.ac-item .ac-code { color: var(--pg-muted); font-size:0.8125rem; margin-inline-start:6px; }
+.ac-note { padding:8px 14px; font-size:0.8125rem; color: var(--pg-muted); background: var(--pg-surface); }
+</style>
+</head>
+<body>
+  <div id="lockOverlay">
+    <div id="lockBox">
+      <a class="pg-brand" href="index.html" style="justify-content:center;margin-bottom:14px;"><img class="pg-logo" src="logo.png" alt="פסג&quot;ה חדרה" onerror="this.style.display='none';this.nextElementSibling.style.display='inline'"><span class="pg-textlogo" style="display:none">פסג"ה חדרה</span></a>
+      <h2>🔒 מסך ניהול</h2>
+      <form id="loginForm" action="#" method="post" autocomplete="on">
+        <!-- שם משתמש מוסתר: דפדפנים שומרים סיסמה רק כשיש לה "שם משתמש" וטופס שנשלח -->
+        <input type="text" name="username" autocomplete="username" value="מסך רכז - נוכחות פסג&quot;ה" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;" tabindex="-1" aria-hidden="true" readonly>
+        <input type="password" id="pwdInput" name="password" placeholder="סיסמה" autocomplete="current-password">
+        <button class="pg-btn primary" id="pwdBtn" type="submit">כניסה</button>
+      </form>
+      <div id="pwdMsg" class="msg err" style="display:none;"></div>
+    </div>
+  </div>
 
-function apiSubmitAttendance_(tabName, dateStr, byKey) {
-  const d = getCourseAttendanceData(tabName);
-  if (Object.keys(byKey).length < d.participants.length) {
-    throw new Error('חסרים סימונים - יש לסמן את כל המשתתפים לפני השליחה.');
+  <div id="mainContent">
+    <div class="pg-header">
+      <a class="pg-brand" href="index.html"><img class="pg-logo" src="logo.png" alt="פסג&quot;ה חדרה" onerror="this.style.display='none';this.nextElementSibling.style.display='inline'"><span class="pg-textlogo" style="display:none">פסג"ה חדרה</span></a>
+      <a class="pg-admin-link" href="index.html">⇦ למסך המנחה</a>
+    </div>
+    <div class="wrap">
+      <h1>מסך רכז/ת 🗂️<br>פתיחת השתלמות</h1>
+      <hr class="pg-seam">
+
+      <div class="card">
+        <label for="coordSelect">רכז/ת</label>
+        <select id="coordSelect"><option value="">טוענת רשימת רכזים...</option></select>
+        <div id="coordHint" class="small-note" style="text-align:right;margin-top:6px;color:var(--pg-orange-ink);font-weight:600;">קודם בוחרים רכז/ת - אחר כך אפשר למלא את שאר הפרטים</div>
+        <fieldset id="courseFields" style="border:0;padding:0;margin:0;min-width:0;">
+
+        <label for="matzpenCode">מספר ההשתלמות במצפן</label>
+        <div class="ac-wrap">
+          <input type="text" id="matzpenCode" placeholder="לדוגמה: 201412" inputmode="numeric" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="acListCode">
+          <div class="ac-list" id="acListCode" role="listbox"></div>
+        </div>
+
+        <div id="codeHint" class="small-note" style="text-align:right;margin-top:6px;"></div>
+
+        <label for="courseName">שם ההשתלמות <span class="opt">(מקלידים חלק מהשם ובוחרים מהרשימה)</span></label>
+        <div class="ac-wrap">
+          <input type="text" id="courseName" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="acList">
+          <div class="ac-list" id="acList" role="listbox"></div>
+        </div>
+
+        <label for="facName">שם המנחה <span class="opt">(רשות)</span></label>
+        <input type="text" id="facName">
+
+        <label for="facEmail">מייל המנחה <span class="opt">(רשות - אם ריק, הקישור יישלח אלייך)</span></label>
+        <input type="email" id="facEmail" dir="ltr" placeholder="name@example.com">
+
+        <label for="fileInput">קובץ אקסל עם רשימת המשתתפים (ת"ז, שם, דוא"ל, פסגה)</label>
+        <input type="file" id="fileInput" accept=".xlsx,.xls">
+
+        <button class="pg-btn primary" id="submitBtn">🚀 צור דוח נוכחות</button>
+        </fieldset>
+        <div class="spinner" id="submitSpinner">יוצרת, רגע בבקשה...</div>
+        <div id="resultMsg"></div>
+        <div id="shareBox" style="display:none;">
+          <div class="btn-row">
+            <a class="pg-btn wa" id="waBtn" target="_blank" rel="noopener">שליחה בוואטסאפ</a>
+            <button class="pg-btn secondary" id="copyBtn" type="button">העתקת קישור</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">📤 שליחה חוזרת של קובץ מצפן</h2>
+        <div class="small-note" style="text-align:right;margin-top:0;">שולח שוב את קובץ הנוכחות של מפגש שכבר סומן, לרכז/ת של ההשתלמות.</div>
+        <label for="resendCourse">השתלמות</label>
+        <select id="resendCourse"><option value="">טוענת...</option></select>
+        <label for="resendDate">תאריך המפגש</label>
+        <select id="resendDate" disabled><option value="">קודם בוחרים השתלמות</option></select>
+        <button class="pg-btn secondary" id="resendBtn">שליחה חוזרת</button>
+        <div class="spinner" id="resendSpinner">שולחת...</div>
+        <div id="resendMsg"></div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">📥 עדכון דוח מצפן</h2>
+        <div class="small-note" style="text-align:right;margin-top:0;">מעלים את דוח פתרונות הלמידה שהורד ממצפן. כל רכז/ת יכול/ה להעלות: השתלמויות חדשות מתווספות, קיימות מתעדכנות, ושום דבר לא נמחק או משתכפל.</div>
+        <div id="matzpenStatus" class="small-note" style="text-align:right;"></div>
+        <label for="matzpenFile">קובץ הדוח</label>
+        <input type="file" id="matzpenFile" accept=".xlsx,.xls,.csv">
+        <button class="pg-btn secondary" id="matzpenBtn">עדכון הרשימה</button>
+        <div class="spinner" id="matzpenSpinner">מעדכנת, זה יכול לקחת כחצי דקה...</div>
+        <div id="matzpenMsg"></div>
+      </div>
+
+      <div class="card">
+        <button class="pg-btn ghost" id="demoBtn" style="margin-top:0;">✨ צור השתלמות לדוגמה לבדיקה</button>
+        <div class="spinner" id="demoSpinner">יוצרת דמו...</div>
+        <div id="demoMsg"></div>
+        <div class="small-note">יוצר השתלמות פיקטיבית עם 5 משתתפים, בלי צורך בקובץ אקסל. המיילים שלה נשלחים אלייך.</div>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const API_URL = 'https://script.google.com/macros/s/AKfycbycWciCqw49AsA_DP1ctMYZPSzWs2LAYT0iuylTO9JY_td-LM6K_1AD7abUJ9GqTloT/exec';
+  const LAST_COORD_KEY = 'pg_attendance_last_coord';
+
+  async function api(action, params) {
+    let res;
+    try {
+      res = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: action, params: params || {} }) });
+    } catch (e) {
+      throw new Error('אין חיבור לשרת. בדקי את החיבור לאינטרנט ונסי שוב.');
+    }
+    let json;
+    try { json = await res.json(); } catch (e) { throw new Error('התקבלה תשובה לא תקינה מהשרת.'); }
+    if (!json.ok) throw new Error(json.error || 'שגיאה לא ידועה');
+    return json.data;
   }
-  const byId = {};
-  d.participants.forEach((p, i) => { byId[p.id] = byKey[String(i)] === 'V' ? 'V' : 'X'; });
-  return submitAttendance(tabName, dateStr, byId);
-}
-
-// ============ טאב "רכזים" ============
-/** מחזירה את טאב הרכזים, ויוצרת אותו עם כותרות אם הוא לא קיים. */
-function getCoordinatorsSheet_() {
-  const ss = SpreadsheetApp.openById(MASTER_SS_ID);
-  let sheet = ss.getSheetByName(COORDINATORS_SHEET);
-  if (!sheet) {
-    sheet = ss.insertSheet(COORDINATORS_SHEET);
-    sheet.setRightToLeft(true);
-    sheet.getRange(1, 1, 1, 2).setValues([['שם רכז', 'מייל']]).setFontWeight('bold');
-    sheet.setColumnWidths(1, 2, 200);
-  }
-  return sheet;
-}
-
-/** רשימת הרכזים מהטאב: [{name, email}], לפי סדר השורות. שורות בלי שם מדלגים. */
-function getCoordinators_() {
-  const data = getCoordinatorsSheet_().getDataRange().getValues();
-  return data.slice(1)
-    .map(r => ({ name: (r[0] || '').toString().trim(), email: (r[1] || '').toString().trim() }))
-    .filter(c => c.name);
-}
-
-function isValidEmail_(v) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim());
-}
-
-/** כתובת בעלת הסקריפט (מי שפרסה את האפליקציה) - יעד גיבוי למיילים לרכז. */
-function ownerEmail_() {
-  try { return Session.getEffectiveUser().getEmail() || ''; } catch (e) { return ''; }
-}
-
-// ============ עזרים למיילים ============
-function escHtml_(v) {
-  return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
-/** עוטפת גוף מייל ב-RTL, כדי שהעברית תוצג מיושרת לימין. */
-function rtlEmail_(innerHtml) {
-  return '<div dir="rtl" style="direction:rtl;text-align:right;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;">' + innerHtml + '</div>';
-}
-
-/** חתימה: שם הרכז/ת (אם יש) ואז פסג"ה חדרה. */
-function signatureHtml_(coordName, closing) {
-  return (closing || 'בהצלחה') + ',<br>' + (coordName ? escHtml_(coordName) + '<br>' : '') + 'פסג"ה חדרה';
-}
-
-/**
- * שם השולח וכתובת "השב אל". המייל עצמו יוצא מהחשבון שמריץ את הסקריפט,
- * אבל מופיע בשם הרכז/ת, והתשובות חוזרות לכתובת של הרכז/ת.
- */
-function senderOptions_(coordName, coordEmail) {
-  const opts = { name: coordName ? coordName + ' - פסג"ה חדרה' : 'פסג"ה חדרה' };
-  if (isValidEmail_(coordEmail)) opts.replyTo = String(coordEmail).trim();
-  return opts;
-}
-
-function sanitizeSheetName_(code) {
-  return ('קורס_' + code.toString()).replace(/[\[\]\*\/\\\?:]/g, '-').slice(0, 90);
-}
-
-// ============ מסך הרכז: יצירת השתלמות ============
-/**
- * p: {code, name, coordName, facilitatorName, facilitatorEmail, base64, mimeType, fileName}
- * הרכז נבחר מרשימה, והמייל שלו נשלף כאן בשרת מטאב "רכזים".
- */
-function createCourseFromUpload(p) {
-  const code = String(p.code || '').trim();
-  const name = String(p.name || '').trim();
-  const coordName = String(p.coordName || '').trim();
-  if (!code) throw new Error('נא להזין מספר השתלמות במצפן.');
-  if (!name) throw new Error('נא להזין שם השתלמות.');
-  if (!coordName) throw new Error('נא לבחור רכז/ת מהרשימה.');
-  const coord = getCoordinators_().find(c => c.name === coordName);
-  if (!coord) throw new Error('הרכז/ת "' + coordName + '" לא נמצא/ה בטאב "רכזים". רענני את הדף ונסי שוב.');
-
-  const facilitatorEmail = String(p.facilitatorEmail || '').trim();
-  if (facilitatorEmail && !isValidEmail_(facilitatorEmail)) {
-    throw new Error('כתובת המייל של המנחה לא תקינה. אפשר לתקן או להשאיר ריק.');
-  }
-  if (!p.base64) throw new Error('נא לבחור קובץ אקסל עם רשימת המשתתפים.');
-
-  const info = {
-    code: code,
-    name: name,
-    facilitatorName: String(p.facilitatorName || '').trim(),
-    facilitatorEmail: facilitatorEmail,
-    coordName: coord.name,
-    coordEmail: coord.email
-  };
-  const participants = readParticipantsFromUploadedExcel_(p.base64, p.mimeType, p.fileName);
-  return createCourseInternal_(info, participants);
-}
-
-function readParticipantsFromUploadedExcel_(base64Data, mimeType, fileName) {
-  return extractParticipantRows_(readUploadedSheetValues_(base64Data, mimeType, fileName));
-}
-
-/** ממירה קובץ אקסל שהועלה לגיליון זמני, מחזירה את ערכי הטאב הראשון ומוחקת את הזמני. */
-function readUploadedSheetValues_(base64Data, mimeType, fileName) {
-  // דורש הפעלת שירות Drive API מתקדם
-  const blob = Utilities.newBlob(Utilities.base64Decode(base64Data), mimeType, fileName);
-  const tempFile = Drive.Files.insert(
-    { title: 'temp_import_' + new Date().getTime(), mimeType: MimeType.GOOGLE_SHEETS },
-    blob,
-    { convert: true }
-  );
-  const tempSS = SpreadsheetApp.openById(tempFile.id);
-  const values = tempSS.getSheets()[0].getDataRange().getValues();
-  deleteTempFile_(tempFile.id);
-  return values;
-}
-
-// ============ דוח מצפן: שם ההשתלמות לפי המספר ============
-/**
- * קולטת דוח פתרונות למידה שהורד ממצפן, ושומרת בטאב "דוח מצפן" רק את המספר והשם.
- * כל העלאה מחליפה את הרשימה הקודמת.
- */
-function uploadMatzpenReport_(base64Data, mimeType, fileName) {
-  if (!base64Data) throw new Error('נא לבחור את קובץ הדוח שהורד ממצפן.');
-  const values = readUploadedSheetValues_(base64Data, mimeType, fileName);
-  const norm = h => String(h || '').replace(/[׳'"`]/g, '').replace(/\s+/g, ' ').trim();
-  let hdr = -1, codeIdx = -1, nameIdx = -1, creatorIdx = -1;
-  for (let i = 0; i < Math.min(values.length, 20) && hdr === -1; i++) {
-    const row = values[i].map(norm);
-    const c = row.findIndex(h => h.indexOf('מס') === 0 && h.indexOf('פתרון הלמידה') !== -1);
-    const n = row.findIndex(h => h === 'שם פתרון הלמידה');
-    if (c !== -1 && n !== -1) { hdr = i; codeIdx = c; nameIdx = n; creatorIdx = row.indexOf('שם יוצר'); }
-  }
-  if (hdr === -1) throw new Error('לא נמצאו בקובץ העמודות "מס\' פתרון הלמידה" ו"שם פתרון הלמידה". האם זה הדוח של מצפן?');
-
-  const out = [];
-  const seen = {};
-  for (let i = hdr + 1; i < values.length; i++) {
-    const code = String(values[i][codeIdx] || '').trim();
-    const name = String(values[i][nameIdx] || '').trim();
-    if (!code || !name || seen[code]) continue;
-    seen[code] = true;
-    const creator = creatorIdx !== -1 ? String(values[i][creatorIdx] || '').trim() : '';
-    out.push([code, name, creator]);
-  }
-  if (!out.length) throw new Error('לא נמצאו השתלמויות בדוח.');
-
-  // מיזוג: השתלמויות קיימות נשארות, מספר שכבר קיים מתעדכן (בלי כפילות), מספר חדש מתווסף.
-  const lock = LockService.getScriptLock();
-  lock.waitLock(30000); // אם שני רכזים מעלים בו-זמנית - אחד מחכה לשני
-  try {
-    const ss = SpreadsheetApp.openById(MASTER_SS_ID);
-    let sheet = ss.getSheetByName(MATZPEN_SHEET);
-    if (!sheet) { sheet = ss.insertSheet(MATZPEN_SHEET); sheet.setRightToLeft(true); }
-
-    const existing = sheet.getLastRow() >= 2
-      ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 3).getValues()
-          .filter(r => r[0]).map(r => [String(r[0]).trim(), String(r[1] || '').trim(), String(r[2] || '').trim()])
-      : [];
-    const rowByCode = {};
-    existing.forEach((r, i) => { rowByCode[r[0]] = i; });
-
-    let added = 0, updated = 0;
-    out.forEach(r => {
-      const i = rowByCode[r[0]];
-      if (i === undefined) { rowByCode[r[0]] = existing.length; existing.push(r); added++; return; }
-      const cur = existing[i];
-      const merged = [r[0], r[1] || cur[1], r[2] || cur[2]]; // לא מוחקים שם יוצר קיים אם בקובץ החדש הוא ריק
-      if (merged[1] !== cur[1] || merged[2] !== cur[2]) { existing[i] = merged; updated++; }
-    });
-
-    sheet.clearContents();
-    sheet.getRange(1, 1, 1, 3).setValues([['מס\' פתרון הלמידה', 'שם פתרון הלמידה', 'שם יוצר']]).setFontWeight('bold');
-    sheet.getRange(2, 1, existing.length, 1).setNumberFormat('@'); // שהמספרים יישמרו כטקסט
-    sheet.getRange(2, 1, existing.length, 3).setValues(existing);
-    sheet.getRange(1, 4).setValue('עודכן: ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy HH:mm'));
-    SpreadsheetApp.flush();
-    return { count: existing.length, added: added, updated: updated };
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-/** כל ההשתלמויות מהדוח: [[מספר, שם, שם יוצר], ...] - נטען פעם אחת במסך הרכז. */
-function getMatzpenCourses_() {
-  const sheet = SpreadsheetApp.openById(MASTER_SS_ID).getSheetByName(MATZPEN_SHEET);
-  if (!sheet || sheet.getLastRow() < 2) return [];
-  return sheet.getRange(2, 1, sheet.getLastRow() - 1, 3).getValues()
-    .filter(r => r[0]).map(r => [String(r[0]).trim(), String(r[1] || '').trim(), String(r[2] || '').trim()]);
-}
-
-/** מוחקת קובץ ביניים לצמיתות. אם המחיקה המלאה נכשלת - לפחות לפח. */
-function deleteTempFile_(fileId) {
-  try {
-    Drive.Files.remove(fileId);
-  } catch (e) {
-    DriveApp.getFileById(fileId).setTrashed(true);
-  }
-}
-
-function extractParticipantRows_(values) {
-  if (!values.length) return [];
-  const headers = values[0].map(h => (h || '').toString().trim());
-  const idxId = headers.findIndex(h => h.indexOf('ת.ז') !== -1 || h.indexOf('ת"ז') !== -1);
-  const idxName = headers.findIndex(h => h === 'שם');
-  const idxEmail = headers.findIndex(h => h.indexOf('דוא') !== -1 || h.toLowerCase().indexOf('mail') !== -1);
-  const idxPisga = headers.findIndex(h => h.indexOf('פסגה') !== -1 && h.indexOf('קוד') === -1);
-
-  const rows = [];
-  for (let i = 1; i < values.length; i++) {
-    const row = values[i];
-    const id = idxId !== -1 ? row[idxId] : '';
-    if (!id) continue;
-    rows.push({
-      id: id.toString().trim(),
-      name: idxName !== -1 ? row[idxName] : '',
-      email: idxEmail !== -1 ? row[idxEmail] : '',
-      pisga: idxPisga !== -1 ? row[idxPisga] : ''
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
-  return rows;
-}
+  function storeGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function storeSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 
-// ============ השתלמות לדוגמה (לבדיקה מהירה) ============
-/**
- * יוצרת השתלמות לדוגמה עם 5 משתתפים בדויים. כל המיילים (קישור + קובץ מצפן)
- * נשלחים לבעלת הסקריפט. ניתן להריץ שוב ושוב - מוחקת ומחליפה את הדמו הקודם.
- */
-function createDemoCourse() {
-  const myEmail = ownerEmail_() || 'demo@pisgah.org.il';
-  const info = {
-    code: 'DEMO-001',
-    name: 'השתלמות לדוגמה - קסמים בכיתה עם AI',
-    facilitatorName: 'דנה כהן (מנחה לדוגמה)',
-    facilitatorEmail: '', // בכוונה ריק - כדי לבדוק את המסלול "הקישור נשלח לרכז"
-    coordName: 'רכז/ת לדוגמה',
-    coordEmail: myEmail
+  let adminPwd = '';   // נשמר רק בזיכרון הדף, ונשלח לשרת בכל פעולת ניהול
+  let shareText = '';
+  let matzpenMap = {};       // מספר מצפן -> שם ההשתלמות
+  let matzpenRows = [];      // [[מספר, שם, שם יוצר], ...]
+  let acItems = [];          // ההצעות המוצגות כרגע
+  let acActive = -1;
+  let nameAutoFilled = false; // השם מולא אוטומטית (ולכן מותר להחליף אותו)
+
+  $('loginForm').onsubmit = function (ev) { ev.preventDefault(); checkPwd(); };
+  $('submitBtn').onclick = createCourse;
+  $('demoBtn').onclick = createDemo;
+  $('copyBtn').onclick = copyLink;
+  $('coordSelect').onchange = function () {
+    storeSet(LAST_COORD_KEY, $('coordSelect').value);
+    updateCoordLock();
+    if ($('courseName').value && !nameAutoFilled) return;
+    $('courseName').value = ''; $('matzpenCode').value = ''; $('codeHint').textContent = ''; nameAutoFilled = false;
   };
-  const participants = [
-    { id: '123456782', name: 'נועה לוי', email: 'noa.demo@example.com', pisga: 'פסג"ה חדרה' },
-    { id: '234567891', name: 'איתן ברק', email: 'eitan.demo@example.com', pisga: 'פסג"ה חדרה' },
-    { id: '345678910', name: 'מיכל שגיא', email: 'michal.demo@example.com', pisga: 'פסג"ה חדרה' },
-    { id: '456789019', name: 'עומר דהן', email: 'omer.demo@example.com', pisga: 'פסג"ה חדרה' },
-    { id: '567890198', name: 'שירה אביטן', email: 'shira.demo@example.com', pisga: 'פסג"ה חדרה' }
-  ];
+  /** כל עוד לא נבחר רכז - שאר שדות הטופס נעולים. */
+  function updateCoordLock() {
+    const chosen = !!$('coordSelect').value;
+    $('courseFields').disabled = !chosen;
+    $('coordHint').style.display = chosen ? 'none' : 'block';
+  }
+  updateCoordLock();
+  $('resendCourse').onchange = loadResendDates;
+  $('resendBtn').onclick = resendFile;
+  $('matzpenCode').oninput = function () { onCodeInput(); showSuggestions('code'); };
+  $('matzpenCode').onfocus = function () { if ($('matzpenCode').value.trim()) showSuggestions('code'); };
+  $('matzpenCode').onkeydown = onAcKey;
+  $('matzpenCode').onblur = function () { setTimeout(function () { hideSuggestions(); onCodeInput(true); }, 150); };
+  $('courseName').oninput = function () { nameAutoFilled = false; showSuggestions('name'); };
+  $('courseName').onfocus = function () { showSuggestions('name'); };
+  $('courseName').onkeydown = onAcKey;
+  $('courseName').onblur = function () { setTimeout(hideSuggestions, 150); };
+  $('matzpenBtn').onclick = uploadMatzpen;
 
-  const ss = SpreadsheetApp.openById(MASTER_SS_ID);
-  const tabName = sanitizeSheetName_(info.code);
-  const existing = ss.getSheetByName(tabName);
-  if (existing) ss.deleteSheet(existing);
-  const idx = ss.getSheetByName(COURSES_INDEX_SHEET);
-  if (idx) {
-    const data = idx.getDataRange().getValues();
-    for (let i = data.length - 1; i >= 1; i--) {
-      if (data[i][0] === info.code) idx.deleteRow(i + 1);
+  function setLoginBusy(busy, text) {
+    const btn = $('pwdBtn');
+    btn.disabled = busy;
+    $('pwdInput').disabled = busy;
+    btn.innerHTML = busy ? '<span class="spin" aria-hidden="true"></span>' + esc(text) : 'כניסה';
+  }
+
+  async function checkPwd() {
+    const pwd = $('pwdInput').value;
+    const msg = $('pwdMsg');
+    msg.style.display = 'none';
+    if (!pwd) return;
+    setLoginBusy(true, 'בודקת סיסמה...');
+    try {
+      const ok = await api('verifyAdminPassword', { pwd: pwd });
+      if (ok) {
+        adminPwd = pwd;
+        setLoginBusy(true, 'טוענת את המסך...');
+        await Promise.all([loadCoordinators(), loadMatzpen()]); // המסך נפתח רק כשהרשימות מוכנות
+        $('lockOverlay').style.display = 'none';
+        $('mainContent').style.display = 'block';
+        loadCourseList();
+      } else {
+        setLoginBusy(false);
+        msg.textContent = 'סיסמה שגויה';
+        msg.style.display = 'block';
+        $('pwdInput').focus();
+      }
+    } catch (e) {
+      setLoginBusy(false);
+      msg.textContent = e.message;
+      msg.style.display = 'block';
     }
   }
-  return createCourseInternal_(info, participants);
-}
 
-function createCourseInternal_(info, participants) {
-  if (!participants.length) throw new Error('לא נמצאו משתתפים עם ת"ז בקובץ שסופק.');
-  const ss = SpreadsheetApp.openById(MASTER_SS_ID);
-  const tabName = sanitizeSheetName_(info.code);
-  if (ss.getSheetByName(tabName)) throw new Error('השתלמות עם קוד ' + info.code + ' כבר קיימת במערכת.');
-
-  const sheet = ss.insertSheet(tabName);
-  sheet.setRightToLeft(true);
-  const header = ['ת"ז', 'שם', 'דוא"ל', 'פסגה'];
-  sheet.getRange(1, 1, 1, header.length).setValues([header]).setFontWeight('bold');
-  const rows = participants.map(p => [p.id, p.name, p.email, p.pisga]);
-  sheet.getRange(2, 1, rows.length, 4).setValues(rows);
-  sheet.setColumnWidths(1, 4, 140);
-
-  let idx = ss.getSheetByName(COURSES_INDEX_SHEET);
-  if (!idx) {
-    idx = ss.insertSheet(COURSES_INDEX_SHEET);
-    idx.setRightToLeft(true);
-    idx.getRange(1, 1, 1, 8).setValues([[
-      'קוד מצפן', 'שם השתלמות', 'שם מנחה', 'מייל מנחה', 'שם רכז', 'מייל רכז', 'תאריך יצירה', 'שם טאב'
-    ]]).setFontWeight('bold');
-  }
-  idx.appendRow([info.code, info.name, info.facilitatorName, info.facilitatorEmail, info.coordName, info.coordEmail, new Date(), tabName]);
-  ss.setActiveSheet(idx);
-  ss.moveActiveSheet(1);
-
-  const linkResult = sendCourseLinkEmail_(info);
-  return {
-    tabName: tabName,
-    participantsCount: participants.length,
-    courseName: info.name,
-    code: info.code,
-    facilitatorName: info.facilitatorName,
-    appUrl: PUBLIC_APP_URL,
-    linkSentTo: linkResult.sentTo,     // 'facilitator' | 'coordinator' | 'none'
-    linkError: linkResult.error || ''
-  };
-}
-
-/**
- * שליחת הקישור לכלי ביצירת השתלמות:
- * יש מייל מנחה תקין - נשלח למנחה. אין - נשלח לרכז שנבחר, כדי שיעביר למנחה.
- * כשל בשליחה לא מבטל את יצירת ההשתלמות - רק מדווח חזרה למסך.
- */
-function sendCourseLinkEmail_(info) {
-  const linkHtml = '<a href="' + PUBLIC_APP_URL + '">' + PUBLIC_APP_URL + '</a>';
-  const howTo = 'לסימון נוכחות בכל מפגש, יש להיכנס לקישור הבא ולחפש את ההשתלמות לפי קוד מצפן ' +
-    escHtml_(info.code) + ' או לפי שם ההשתלמות:<br>' + linkHtml + '<br><br>';
-  try {
-    if (isValidEmail_(info.facilitatorEmail)) {
-      MailApp.sendEmail(Object.assign({
-        to: info.facilitatorEmail,
-        subject: 'השתלמות "' + info.name + '" מוכנה לסימון נוכחות',
-        htmlBody: rtlEmail_(
-          'שלום ' + escHtml_(info.facilitatorName) + ',<br><br>' +
-          'ההשתלמות "<b>' + escHtml_(info.name) + '</b>" (קוד מצפן: ' + escHtml_(info.code) + ') נטענה למערכת סימון הנוכחות.<br><br>' +
-          howTo + signatureHtml_(info.coordName)
-        )
-      }, senderOptions_(info.coordName, info.coordEmail)));
-      return { sentTo: 'facilitator' };
+  async function loadCoordinators() {
+    const sel = $('coordSelect');
+    try {
+      const list = await api('getCoordinators', { pwd: adminPwd });
+      if (!list.length) {
+        sel.innerHTML = '<option value="">אין רכזים בטאב "רכזים" בקובץ המאסטר</option>';
+        return;
+      }
+      sel.innerHTML = '<option value="">בחרי רכז/ת</option>' +
+        list.map(function (c) { return '<option value="' + esc(c.name) + '">' + esc(c.name) + '</option>'; }).join('');
+      const last = storeGet(LAST_COORD_KEY);
+      if (last && list.some(function (c) { return c.name === last; })) sel.value = last;
+      updateCoordLock();
+    } catch (e) {
+      sel.innerHTML = '<option value="">שגיאה בטעינת הרכזים: ' + esc(e.message) + '</option>';
     }
-    if (isValidEmail_(info.coordEmail)) {
-      MailApp.sendEmail({
-        to: info.coordEmail,
-        name: 'מערכת נוכחות - פסג"ה חדרה',
-        subject: 'יש להעביר למנחה: קישור לסימון נוכחות - ' + info.name,
-        htmlBody: rtlEmail_(
-          'שלום ' + escHtml_(info.coordName) + ',<br><br>' +
-          'דוח הנוכחות להשתלמות "<b>' + escHtml_(info.name) + '</b>" (קוד מצפן: ' + escHtml_(info.code) + ') נוצר.<br>' +
-          '<b>לא הוזן מייל למנחה' + (info.facilitatorName ? ' (' + escHtml_(info.facilitatorName) + ')' : '') +
-          ', ולכן יש להעביר לו/לה את הקישור.</b><br><br>' +
-          howTo + signatureHtml_('')
-        )
+  }
+
+  // ---- דוח מצפן: מילוי שם ההשתלמות לפי המספר ----
+  async function loadMatzpen() {
+    try {
+      const rows = await api('getMatzpenCourses', { pwd: adminPwd });
+      matzpenMap = {};
+      matzpenRows = rows;
+      rows.forEach(function (r) { matzpenMap[r[0]] = r[1]; });
+      $('matzpenStatus').textContent = rows.length
+        ? 'ברשימה עכשיו ' + rows.length + ' השתלמויות.'
+        : 'עדיין לא הועלה דוח מצפן.';
+      onCodeInput();
+    } catch (e) {
+      $('matzpenStatus').textContent = 'שגיאה בטעינת דוח מצפן: ' + e.message;
+    }
+  }
+
+  /** final=true כשיוצאים מהשדה: רק אז מציגים "לא נמצא". בזמן הקלדה - רק אם אין אף מספר שמתחיל כך. */
+  function onCodeInput(final) {
+    const code = $('matzpenCode').value.trim();
+    const hint = $('codeHint');
+    const nameEl = $('courseName');
+    const mineHit = coordPool().filter(function (r) { return r[0] === code; })[0];
+    const found = mineHit ? mineHit[1] : '';
+    if (found) {
+      if (!nameEl.value.trim() || nameAutoFilled) { nameEl.value = found; nameAutoFilled = true; }
+      hint.textContent = '✔ נמצא בדוח מצפן';
+    } else {
+      if (nameAutoFilled) { nameEl.value = ''; nameAutoFilled = false; }
+      const hasRows = coordPool().length > 0;
+      const stillPossible = coordPool().some(function (r) { return r[0].indexOf(code) === 0; });
+      hint.textContent = (code && hasRows && (final === true || !stillPossible))
+        ? 'המספר לא נמצא בהשתלמויות של הרכז/ת בדוח מצפן - אפשר להקליד את השם ידנית.' : '';
+    }
+  }
+
+  // ---- הצעות לשם ההשתלמות לפי הרכז שנבחר ----
+  function normName(s) { return String(s || '').replace(/[׳'"`\-]/g, ' ').replace(/\s+/g, ' ').trim(); }
+  /** האם "שם יוצר" בדוח הוא הרכז: שם זהה, או שכל המילים של השם הקצר מופיעות בארוך. */
+  function samePerson(a, b) {
+    a = normName(a); b = normName(b);
+    if (!a || !b) return false;
+    if (a === b) return true;
+    const wa = a.split(' '), wb = b.split(' ');
+    const shortW = wa.length <= wb.length ? wa : wb, longW = wa.length <= wb.length ? wb : wa;
+    return shortW.length >= 2 && shortW.every(function (w) { return longW.indexOf(w) !== -1; });
+  }
+
+  /** רק ההשתלמויות שהרכז שנבחר יצר (לפי "שם יוצר" בדוח). */
+  function coordPool() {
+    const coord = $('coordSelect').value;
+    if (!coord) return [];
+    return matzpenRows.filter(function (r) { return samePerson(r[2], coord); });
+  }
+
+  let acField = 'name';  // איזה שדה מציג עכשיו הצעות: 'code' או 'name'
+  function acListEl() { return $(acField === 'code' ? 'acListCode' : 'acList'); }
+
+  function showSuggestions(field) {
+    hideSuggestions();
+    acField = field;
+    const isCode = field === 'code';
+    const raw = $(isCode ? 'matzpenCode' : 'courseName').value.trim();
+    const q = isCode ? raw : normName(raw);
+    const coord = $('coordSelect').value;
+    const list = acListEl();
+    if (!matzpenRows.length || (isCode && !q)) return;
+    const hasCreators = matzpenRows.some(function (r) { return r[2]; });
+    const pool = coordPool();
+    acItems = pool.filter(function (r) {
+      if (isCode) return r[0].indexOf(q) === 0;
+      return !q || normName(r[1]).indexOf(q) !== -1 || r[0].indexOf(q) !== -1;
+    }).slice(0, 30);
+    if (isCode && (!pool.length || (acItems.length === 1 && acItems[0][0] === q))) return; // אין מה להציע / כבר מלא
+    acActive = -1;
+    let html = '';
+    if (!hasCreators) html += '<div class="ac-note">בדוח מצפן השמור אין עמודת "שם יוצר" - יש להעלות את הדוח מחדש</div>';
+    else if (!pool.length) html += '<div class="ac-note">לא נמצאו בדוח השתלמויות של ' + esc(coord) + ' - אפשר להקליד ידנית</div>';
+    else {
+      html += '<div class="ac-note">ההשתלמויות של ' + esc(coord) + ' בדוח מצפן</div>';
+      if (!acItems.length) html += '<div class="ac-note">אין התאמה - אפשר להקליד ידנית</div>';
+    }
+    html += acItems.map(function (r, i) {
+      return '<div class="ac-item" role="option" data-i="' + i + '">' + esc(r[1]) + '<span class="ac-code">' + esc(r[0]) + '</span></div>';
+    }).join('');
+    list.innerHTML = html;
+    list.querySelectorAll('.ac-item').forEach(function (el) {
+      el.onmousedown = function (ev) { ev.preventDefault(); pickSuggestion(Number(el.dataset.i)); };
+    });
+    list.style.display = 'block';
+  }
+  function hideSuggestions() { $('acList').style.display = 'none'; $('acListCode').style.display = 'none'; acActive = -1; }
+  function pickSuggestion(i) {
+    const r = acItems[i];
+    if (!r) return;
+    $('courseName').value = r[1];
+    $('matzpenCode').value = r[0];
+    nameAutoFilled = true;
+    $('codeHint').textContent = '✔ נמצא בדוח מצפן';
+    hideSuggestions();
+  }
+  function onAcKey(ev) {
+    const list = acListEl();
+    if (list.style.display !== 'block' || !acItems.length) return;
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      acActive = (acActive + (ev.key === 'ArrowDown' ? 1 : -1) + acItems.length) % acItems.length;
+      list.querySelectorAll('.ac-item').forEach(function (el, i) { el.classList.toggle('active', i === acActive); if (i === acActive) el.scrollIntoView({ block: 'nearest' }); });
+    } else if (ev.key === 'Enter' && acActive !== -1) {
+      ev.preventDefault(); pickSuggestion(acActive);
+    } else if (ev.key === 'Escape') {
+      hideSuggestions();
+    }
+  }
+
+  async function uploadMatzpen() {
+    const f = $('matzpenFile').files[0];
+    $('matzpenMsg').innerHTML = '';
+    if (!f) { $('matzpenMsg').innerHTML = '<div class="msg err">נא לבחור את קובץ הדוח</div>'; return; }
+    $('matzpenBtn').disabled = true;
+    $('matzpenSpinner').style.display = 'block';
+    try {
+      const base64 = await readFileAsBase64(f);
+      const res = await api('uploadMatzpenReport', { pwd: adminPwd, base64: base64, mimeType: f.type, fileName: f.name });
+      $('matzpenMsg').innerHTML = '<div class="msg ok">✔ נוספו ' + esc(res.added) + ' השתלמויות חדשות, עודכנו ' + esc(res.updated) +
+        '. סה"כ ברשימה: ' + esc(res.count) + '.</div>';
+      $('matzpenFile').value = '';
+      loadMatzpen();
+    } catch (e) {
+      $('matzpenMsg').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>';
+    }
+    $('matzpenBtn').disabled = false;
+    $('matzpenSpinner').style.display = 'none';
+  }
+
+  function readFileAsBase64(file) {
+    return new Promise(function (resolve, reject) {
+      const reader = new FileReader();
+      reader.onload = function (ev) { resolve(String(ev.target.result).split(',')[1]); };
+      reader.onerror = function () { reject(new Error('לא הצלחתי לקרוא את הקובץ.')); };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function createCourse() {
+    const coordName = $('coordSelect').value;
+    const code = $('matzpenCode').value.trim();
+    const name = $('courseName').value.trim();
+    const facName = $('facName').value.trim();
+    const facEmail = $('facEmail').value.trim();
+    $('resultMsg').innerHTML = '';
+    $('shareBox').style.display = 'none';
+    if (!coordName) { showResult('err', 'נא לבחור רכז/ת'); return; }
+    if (!code) { showResult('err', 'נא להזין מספר השתלמות במצפן'); return; }
+    if (!name) { showResult('err', 'נא להזין שם השתלמות'); return; }
+    if (facEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(facEmail)) { showResult('err', 'מייל המנחה לא תקין. אפשר לתקן או להשאיר ריק.'); return; }
+    const fileInput = $('fileInput');
+    if (!fileInput.files.length) { showResult('err', 'נא לבחור קובץ אקסל'); return; }
+
+    $('submitBtn').disabled = true;
+    $('submitSpinner').style.display = 'block';
+    const file = fileInput.files[0];
+    try {
+      const base64 = await readFileAsBase64(file);
+      const res = await api('createCourseFromUpload', {
+        pwd: adminPwd, code: code, name: name, coordName: coordName,
+        facilitatorName: facName, facilitatorEmail: facEmail,
+        base64: base64, mimeType: file.type, fileName: file.name
       });
-      return { sentTo: 'coordinator' };
+      showCreated(res);
+      ['matzpenCode', 'courseName', 'facName', 'facEmail'].forEach(function (id) { $(id).value = ''; });
+      nameAutoFilled = false; $('codeHint').textContent = '';
+      fileInput.value = '';
+      loadCourseList();
+    } catch (e) {
+      showResult('err', esc(e.message || 'אירעה שגיאה'));
     }
-    return { sentTo: 'none' };
-  } catch (err) {
-    return { sentTo: 'none', error: (err && err.message) ? err.message : String(err) };
-  }
-}
-
-// ============ מסך המנחה: סימון נוכחות ============
-/** חיפוש לפי קוד מצפן מדויק, או לפי חלק משם המנחה / שם ההשתלמות. */
-function searchCourses(query) {
-  const ss = SpreadsheetApp.openById(MASTER_SS_ID);
-  const idx = ss.getSheetByName(COURSES_INDEX_SHEET);
-  if (!idx) return [];
-  const data = idx.getDataRange().getValues();
-  const q = (query || '').toString().trim();
-  const results = [];
-  for (let i = 1; i < data.length; i++) {
-    const row = data[i];
-    const code = row[0] ? row[0].toString() : '';
-    const name = row[1] ? row[1].toString() : '';
-    const facilitatorName = row[2] ? row[2].toString() : '';
-    const matchesCode = code === q;
-    const matchesText = q.length > 1 && (facilitatorName.indexOf(q) !== -1 || name.indexOf(q) !== -1);
-    if (matchesCode || matchesText) {
-      results.push({ code: code, name: name, facilitatorName: facilitatorName, tabName: row[7] });
-    }
-  }
-  return results;
-}
-
-function getCourseAttendanceData(tabName) {
-  const ss = SpreadsheetApp.openById(MASTER_SS_ID);
-  const sheet = ss.getSheetByName(tabName);
-  if (!sheet) throw new Error('ההשתלמות לא נמצאה.');
-  const data = sheet.getDataRange().getValues();
-  const headers = data[0];
-  const participants = data.slice(1).filter(r => r[0]).map(r => ({ id: r[0].toString(), name: r[1] }));
-  const existingDates = headers.slice(FIXED_COLS).filter(d => d).map(formatHeaderAsText_);
-  return { participants: participants, existingDates: existingDates, todayStr: getTodayStr() };
-}
-
-/** הסימונים הקיימים (V/X) לתאריך מפגש שכבר נשמר. */
-function getAttendanceForDate(tabName, dateStr) {
-  const ss = SpreadsheetApp.openById(MASTER_SS_ID);
-  const sheet = ss.getSheetByName(tabName);
-  if (!sheet) throw new Error('ההשתלמות לא נמצאה.');
-  const data = sheet.getDataRange().getValues();
-  const headers = data[0].map(formatHeaderAsText_);
-  const colIdx = headers.indexOf(dateStr);
-  const marks = {};
-  if (colIdx === -1) return { marks: marks };
-  for (let i = 1; i < data.length; i++) {
-    const id = data[i][0] ? data[i][0].toString() : '';
-    if (!id) continue;
-    const cell = data[i][colIdx];
-    marks[id] = (cell === 'V') ? 'V' : ((cell === 'X' || cell === 'XN') ? 'X' : '');
-  }
-  return { marks: marks };
-}
-
-/** ממירה כותרת עמודה שגוגל שיטס "חשב" בטעות שהיא תאריך, בחזרה לטקסט רגיל. */
-function formatHeaderAsText_(v) {
-  if (Object.prototype.toString.call(v) === '[object Date]') {
-    return Utilities.formatDate(v, Session.getScriptTimeZone(), 'dd/MM/yyyy');
-  }
-  return v.toString();
-}
-
-function getTodayStr() {
-  return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy');
-}
-
-function submitAttendance(tabName, dateStr, attendanceObj) {
-  const ss = SpreadsheetApp.openById(MASTER_SS_ID);
-  const sheet = ss.getSheetByName(tabName);
-  if (!sheet) throw new Error('ההשתלמות לא נמצאה.');
-
-  const lastCol = sheet.getLastColumn();
-  const rawHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
-  const headers = rawHeaders.map(formatHeaderAsText_);
-  let dateColIdx = headers.indexOf(dateStr);
-  let colNumber;
-  if (dateColIdx === -1) {
-    colNumber = lastCol + 1;
-    const headerCell = sheet.getRange(1, colNumber);
-    headerCell.setNumberFormat('@'); // טקסט רגיל, שלא יהפוך לתאריך
-    headerCell.setValue(dateStr).setFontWeight('bold');
-  } else {
-    colNumber = dateColIdx + 1;
+    $('submitBtn').disabled = false;
+    $('submitSpinner').style.display = 'none';
   }
 
-  const lastRow = sheet.getLastRow();
-  const idColValues = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
-  const presentIds = [];
-  for (let i = 0; i < idColValues.length; i++) {
-    const id = idColValues[i][0] ? idColValues[i][0].toString() : '';
-    if (!id) continue;
-    const mark = attendanceObj[id] === 'V' ? 'V' : 'X';
-    sheet.getRange(i + 2, colNumber).setValue(mark);
-    if (mark === 'V') presentIds.push(id);
+  /** הודעת הצלחה + כפתורי וואטסאפ והעתקה. */
+  function showCreated(res) {
+    let note;
+    if (res.linkSentTo === 'facilitator') note = 'מייל עם הקישור נשלח למנחה.';
+    else if (res.linkSentTo === 'coordinator') note = 'לא הוזן מייל למנחה, ולכן הקישור נשלח אלייך במייל. אפשר גם לשלוח אותו למנחה מכאן:';
+    else note = 'הקישור לא נשלח במייל' + (res.linkError ? ' (' + esc(res.linkError) + ')' : '') + '. יש לשלוח אותו למנחה מכאן:';
+    showResult(res.linkSentTo === 'none' ? 'warn' : 'ok',
+      '🎉 דוח הנוכחות להשתלמות "' + esc(res.courseName) + '" נוצר עם ' + esc(res.participantsCount) + ' משתתפים.<br>' +
+      note + '<br><a href="' + esc(res.appUrl) + '" target="_blank" dir="ltr">' + esc(res.appUrl) + '</a>');
+
+    shareText = 'שלום' + (res.facilitatorName ? ' ' + res.facilitatorName : '') + ',\n' +
+      'זה הקישור לסימון נוכחות בהשתלמות "' + res.courseName + '" (קוד מצפן ' + res.code + '):\n' +
+      res.appUrl + '\n' +
+      'נכנסים לקישור, מחפשים את ההשתלמות לפי הקוד ומסמנים נוכחות בכל מפגש.';
+    $('waBtn').href = 'https://wa.me/?text=' + encodeURIComponent(shareText);
+    $('copyBtn').textContent = 'העתקת קישור';
+    $('shareBox').style.display = 'block';
   }
-  SpreadsheetApp.flush();
 
-  // הנוכחות כבר נשמרה. כשל בשליחת הקובץ לא יעצור את הודעות הנעדרים, ומדווח חזרה למנחה.
-  let excelSent = false;
-  try {
-    sendAttendanceExcelToCoordinator_(tabName, dateStr, presentIds);
-    excelSent = true;
-  } catch (err) {
-    console.error('שליחת קובץ מצפן נכשלה: ' + tabName + ' ' + dateStr + ': ' + err);
-  }
-  notifyAbsentForCourseDate_(tabName, dateStr);
-
-  return { presentCount: presentIds.length, totalCount: idColValues.length, excelSent: excelSent };
-}
-
-function getCourseIndexRow_(tabName) {
-  const ss = SpreadsheetApp.openById(MASTER_SS_ID);
-  const idx = ss.getSheetByName(COURSES_INDEX_SHEET);
-  if (!idx) return null;
-  const data = idx.getDataRange().getValues();
-  for (let i = 1; i < data.length; i++) {
-    if (data[i][7] === tabName) {
-      return { code: data[i][0], name: data[i][1], coordName: data[i][4], coordEmail: data[i][5] };
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(shareText);
+      $('copyBtn').textContent = '✔ הועתק';
+    } catch (e) {
+      try { window.prompt('העתיקי את ההודעה:', shareText); } catch (e2) {}
     }
   }
-  return null;
-}
 
-/** רשימת ההשתלמויות לשליחה חוזרת במסך הרכז (החדשות למעלה). */
-function listCourses_() {
-  const ss = SpreadsheetApp.openById(MASTER_SS_ID);
-  const idx = ss.getSheetByName(COURSES_INDEX_SHEET);
-  if (!idx) return [];
-  return idx.getDataRange().getValues().slice(1)
-    .filter(r => r[7])
-    .map(r => ({ code: String(r[0] || ''), name: String(r[1] || ''), coordName: String(r[4] || ''), tabName: String(r[7]) }))
-    .reverse();
-}
-
-// ============ ייצוא לאקסל בפורמט מצפן + שליחה לרכז ============
-/**
- * בונה את קובץ האקסל למצפן: עמודה A בלבד. בתא A1 תאריך המפגש (כטקסט DD/MM/YYYY),
- * ומ-A2 ומטה ת"ז של כל הנוכחים.
- */
-function buildMatzpenExcelBlob_(idList, fileBaseName, dateStr) {
-  const tempSS = SpreadsheetApp.create('temp_export_' + new Date().getTime());
-  const sheet = tempSS.getSheets()[0];
-  const headerCell = sheet.getRange(1, 1);
-  headerCell.setNumberFormat('@');
-  headerCell.setValue(dateStr);
-  if (idList.length) {
-    sheet.getRange(2, 1, idList.length, 1).setValues(idList.map(id => [id]));
+  function showResult(kind, html) {
+    $('resultMsg').innerHTML = '<div class="msg ' + kind + '">' + html + '</div>';
   }
-  SpreadsheetApp.flush();
-  const url = 'https://docs.google.com/spreadsheets/d/' + tempSS.getId() + '/export?format=xlsx';
-  const token = ScriptApp.getOAuthToken();
-  const response = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + token } });
-  const blob = response.getBlob().setName(fileBaseName + '.xlsx');
-  deleteTempFile_(tempSS.getId());
-  return blob;
-}
 
-/**
- * שולחת את קובץ מצפן לרכז השמור בהשתלמות (עמודה F בטאב "קורסים").
- * אם אין שם מייל תקין - הקובץ נשלח לבעלת הסקריפט כגיבוי, עם הסבר במייל.
- * מחזירה את הכתובת שאליה נשלח.
- */
-function sendAttendanceExcelToCoordinator_(tabName, dateStr, presentIds, isResend) {
-  const info = getCourseIndexRow_(tabName) || { code: '', name: tabName, coordName: '', coordEmail: '' };
-  const hasCoord = isValidEmail_(info.coordEmail);
-  const to = hasCoord ? String(info.coordEmail).trim() : ownerEmail_();
-  if (!to) throw new Error('אין מייל רכז להשתלמות, וגם לא נמצאה כתובת גיבוי.');
-
-  const safeDate = dateStr.toString().replace(/[\/\\]/g, '-');
-  const blob = buildMatzpenExcelBlob_(presentIds, tabName + '_' + safeDate, dateStr);
-  const fallbackNote = hasCoord ? '' :
-    '<b>שימי לב: להשתלמות הזו לא שמור מייל רכז (עמודה F בטאב "קורסים"), ולכן הקובץ נשלח אלייך כגיבוי.</b><br><br>';
-  MailApp.sendEmail({
-    to: to,
-    name: 'מערכת נוכחות - פסג"ה חדרה',
-    subject: (isResend ? '(שליחה חוזרת) ' : '') + 'קובץ נוכחות למצפן - ' + info.name + ' - ' + dateStr,
-    htmlBody: rtlEmail_(
-      fallbackNote +
-      'שלום ' + escHtml_(hasCoord ? info.coordName : '') + ',<br><br>' +
-      'מצורף קובץ הנוכחות של מפגש ' + escHtml_(dateStr) + ' בהשתלמות "' + escHtml_(info.name) + '"' +
-      (info.code ? ' (קוד מצפן: ' + escHtml_(info.code) + ')' : '') + ', מוכן להעלאה למצפן.<br><br>' +
-      'נוכחים: ' + presentIds.length + '<br><br>' + signatureHtml_('')
-    ),
-    attachments: [blob]
-  });
-  return to;
-}
-
-/** שליחה חוזרת של קובץ מצפן למפגש שכבר סומן (ממסך הרכז). */
-function resendMatzpenFile_(tabName, dateStr) {
-  if (!tabName || !dateStr) throw new Error('נא לבחור השתלמות ותאריך.');
-  const ss = SpreadsheetApp.openById(MASTER_SS_ID);
-  const sheet = ss.getSheetByName(tabName);
-  if (!sheet) throw new Error('ההשתלמות לא נמצאה.');
-  const data = sheet.getDataRange().getValues();
-  const headers = data[0].map(formatHeaderAsText_);
-  const colIdx = headers.indexOf(dateStr);
-  if (colIdx === -1) throw new Error('התאריך ' + dateStr + ' לא נמצא בהשתלמות.');
-  const presentIds = [];
-  for (let i = 1; i < data.length; i++) {
-    const id = data[i][0] ? data[i][0].toString() : '';
-    if (id && data[i][colIdx] === 'V') presentIds.push(id);
-  }
-  const to = sendAttendanceExcelToCoordinator_(tabName, dateStr, presentIds, true);
-  return { sentTo: to, presentCount: presentIds.length };
-}
-
-// ============ שליחת מיילים אוטומטית לנעדרים ============
-function notifyAbsentForCourseDate_(tabName, dateStr) {
-  const ss = SpreadsheetApp.openById(MASTER_SS_ID);
-  const sheet = ss.getSheetByName(tabName);
-  const data = sheet.getDataRange().getValues();
-  const headers = data[0].map(formatHeaderAsText_);
-  const colIdx = headers.indexOf(dateStr);
-  if (colIdx === -1) return;
-  const info = getCourseIndexRow_(tabName);
-  for (let i = 1; i < data.length; i++) {
-    const row = data[i];
-    if (row[colIdx] === 'X') {
-      const email = row[2];
-      if (email) {
-        MailApp.sendEmail(Object.assign({
-          to: email,
-          subject: 'העדרות מהשתלמות ' + (info ? info.name : ''),
-          htmlBody: rtlEmail_(
-            'שלום ' + escHtml_(row[1]) + ',<br><br>' +
-            'שמנו לב שנעדרת ממפגש בתאריך ' + escHtml_(dateStr) + ' בהשתלמות "' + escHtml_(info ? info.name : '') + '".<br>' +
-            'נשמח לראותך במפגש הבא.<br><br>' + signatureHtml_(info ? info.coordName : '', 'בברכה')
-          )
-        }, senderOptions_(info ? info.coordName : '', info ? info.coordEmail : '')));
-      }
-      sheet.getRange(i + 1, colIdx + 1).setValue('XN'); // מסומן כ"נשלחה הודעה"
+  // ---- שליחה חוזרת של קובץ מצפן ----
+  async function loadCourseList() {
+    const sel = $('resendCourse');
+    try {
+      const list = await api('listCourses', { pwd: adminPwd });
+      sel.innerHTML = '<option value="">בחרי השתלמות</option>' + list.map(function (c) {
+        return '<option value="' + esc(c.tabName) + '">' + esc(c.code) + ' — ' + esc(c.name) + '</option>';
+      }).join('');
+      $('resendDate').innerHTML = '<option value="">קודם בוחרים השתלמות</option>';
+      $('resendDate').disabled = true;
+    } catch (e) {
+      sel.innerHTML = '<option value="">שגיאה: ' + esc(e.message) + '</option>';
     }
   }
-}
 
-/**
- * בדיקה יומית (טריגר מתוזמן): לכל נעדר/ת שעדיין לא קיבל/ה הודעה (X ולא XN)
- * נשלחת התראה. רשת ביטחון למקרה שההודעה המיידית לא נשלחה.
- */
-function dailyAbsenceCheck() {
-  const ss = SpreadsheetApp.openById(MASTER_SS_ID);
-  const idx = ss.getSheetByName(COURSES_INDEX_SHEET);
-  if (!idx) return;
-  const rows = idx.getDataRange().getValues().slice(1);
-  const today = new Date();
-  rows.forEach(r => {
-    const tabName = r[7];
-    const sheet = ss.getSheetByName(tabName);
-    if (!sheet) return;
-    const data = sheet.getDataRange().getValues();
-    const headers = data[0].map(formatHeaderAsText_);
-    for (let c = FIXED_COLS; c < headers.length; c++) {
-      const dateStr = headers[c];
-      const parsedDate = parseIsraeliDate_(dateStr);
-      if (parsedDate && parsedDate <= today) {
-        notifyAbsentForCourseDate_(tabName, dateStr);
-      }
+  async function loadResendDates() {
+    const tab = $('resendCourse').value;
+    const dSel = $('resendDate');
+    $('resendMsg').innerHTML = '';
+    dSel.disabled = true;
+    if (!tab) { dSel.innerHTML = '<option value="">קודם בוחרים השתלמות</option>'; return; }
+    dSel.innerHTML = '<option value="">טוענת תאריכים...</option>';
+    try {
+      const dates = await api('getCourseDates', { pwd: adminPwd, tabName: tab });
+      if ($('resendCourse').value !== tab) return; // בינתיים נבחרה השתלמות אחרת
+      if (!dates.length) { dSel.innerHTML = '<option value="">עדיין לא סומנה נוכחות בהשתלמות הזו</option>'; return; }
+      dSel.innerHTML = dates.slice().reverse().map(function (d) { return '<option value="' + esc(d) + '">' + esc(d) + '</option>'; }).join('');
+      dSel.disabled = false;
+    } catch (e) {
+      dSel.innerHTML = '<option value="">שגיאה: ' + esc(e.message) + '</option>';
     }
-  });
-}
+  }
 
-function parseIsraeliDate_(str) {
-  if (!str) return null;
-  const parts = str.toString().split('/');
-  if (parts.length !== 3) return null;
-  return new Date(parts[2], parts[1] - 1, parts[0]);
-}
+  async function resendFile() {
+    const tab = $('resendCourse').value;
+    const dateStr = $('resendDate').value;
+    if (!tab || !dateStr) { $('resendMsg').innerHTML = '<div class="msg err">נא לבחור השתלמות ותאריך</div>'; return; }
+    $('resendBtn').disabled = true;
+    $('resendSpinner').style.display = 'block';
+    $('resendMsg').innerHTML = '';
+    try {
+      const res = await api('resendMatzpenFile', { pwd: adminPwd, tabName: tab, dateStr: dateStr });
+      $('resendMsg').innerHTML = '<div class="msg ok">✔ הקובץ נשלח אל ' + esc(res.sentTo) + ' (' + esc(res.presentCount) + ' נוכחים).</div>';
+    } catch (e) {
+      $('resendMsg').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>';
+    }
+    $('resendBtn').disabled = false;
+    $('resendSpinner').style.display = 'none';
+  }
 
-/** להרצה חד-פעמית מהעורך כדי להקים את הטריגר היומי. */
-function createDailyTrigger() {
-  ScriptApp.getProjectTriggers().forEach(t => {
-    if (t.getHandlerFunction() === 'dailyAbsenceCheck') ScriptApp.deleteTrigger(t);
-  });
-  ScriptApp.newTrigger('dailyAbsenceCheck').timeBased().everyDays(1).atHour(20).create();
-}
-
-// ============ ניתוק מהקטלוג ============
-/**
- * נשארת ריקה בכוונה: הטריגר הישן על הקטלוג עדיין קורא לה בכל עריכה בקטלוג,
- * וכך הוא לא ייכשל. אחרי שמוחקים את הטריגר (removeCatalogTrigger) אפשר למחוק גם אותה.
- */
-function onCatalogEdit(e) {}
-
-/** להרצה חד-פעמית מהעורך: מוחקת את הטריגר הישן שהאזין לעריכות בקטלוג. */
-function removeCatalogTrigger() {
-  let removed = 0;
-  ScriptApp.getProjectTriggers().forEach(t => {
-    if (t.getHandlerFunction() === 'onCatalogEdit') { ScriptApp.deleteTrigger(t); removed++; }
-  });
-  console.log('נמחקו ' + removed + ' טריגרים של הקטלוג.');
-}
+  async function createDemo() {
+    $('demoBtn').disabled = true;
+    $('demoSpinner').style.display = 'block';
+    $('demoMsg').innerHTML = '';
+    try {
+      await api('createDemoCourse', { pwd: adminPwd });
+      $('demoMsg').innerHTML = '<div class="msg ok">✨ נוצרה השתלמות לדוגמה בקוד <b>DEMO-001</b>. עברי למסך המנחה וחפשי אותה!</div>';
+      loadCourseList();
+    } catch (e) {
+      $('demoMsg').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>';
+    }
+    $('demoBtn').disabled = false;
+    $('demoSpinner').style.display = 'none';
+  }
+</script>
+</body>
+</html>
