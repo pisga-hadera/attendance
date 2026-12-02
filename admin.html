@@ -161,8 +161,12 @@ fieldset:disabled label, fieldset:disabled input, fieldset:disabled button { opa
           <div class="ac-list" id="acList" role="listbox"></div>
         </div>
 
-        <label for="facName">שם המנחה <span class="opt">(רשות)</span></label>
-        <input type="text" id="facName">
+        <label for="facName">שם המנחה <span class="opt">(רשות - מקלידים ובוחרים מהרשימה)</span></label>
+        <div class="ac-wrap">
+          <input type="text" id="facName" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="acListFac">
+          <div class="ac-list" id="acListFac" role="listbox"></div>
+        </div>
+        <div id="facHint" class="small-note" style="text-align:right;margin-top:6px;"></div>
 
         <label for="facEmail">מייל המנחה <span class="opt">(רשות - אם ריק, הקישור יישלח אלייך)</span></label>
         <input type="email" id="facEmail" dir="ltr" placeholder="name@example.com">
@@ -192,6 +196,17 @@ fieldset:disabled label, fieldset:disabled input, fieldset:disabled button { opa
         <button class="pg-btn secondary" id="resendBtn">שליחה חוזרת</button>
         <div class="spinner" id="resendSpinner">שולחת...</div>
         <div id="resendMsg"></div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">👥 עדכון רשימת מנחים</h2>
+        <div class="small-note" style="text-align:right;margin-top:0;">מעלים קובץ אקסל עם שם המנחה, מייל וטלפון. מנחים חדשים מתווספים, קיימים מתעדכנים, ושום דבר לא נמחק או משתכפל.</div>
+        <div id="facStatus" class="small-note" style="text-align:right;"></div>
+        <label for="facFile">קובץ המנחים</label>
+        <input type="file" id="facFile" accept=".xlsx,.xls,.csv">
+        <button class="pg-btn secondary" id="facUploadBtn">עדכון רשימת המנחים</button>
+        <div class="spinner" id="facSpinner">מעדכנת...</div>
+        <div id="facMsg"></div>
       </div>
 
       <div class="card">
@@ -241,6 +256,9 @@ fieldset:disabled label, fieldset:disabled input, fieldset:disabled button { opa
 
   let adminPwd = '';   // נשמר רק בזיכרון הדף, ונשלח לשרת בכל פעולת ניהול
   let shareText = '';
+  let facilitators = [];     // [[שם, מייל, טלפון], ...]
+  let facPhone = '';         // טלפון המנחה שנבחר מהרשימה (לוואטסאפ ישיר)
+  let facItems = [], facActive = -1;
   let matzpenMap = {};       // מספר מצפן -> שם ההשתלמות
   let matzpenRows = [];      // [[מספר, שם, שם יוצר], ...]
   let acItems = [];          // ההצעות המוצגות כרגע
@@ -294,7 +312,7 @@ fieldset:disabled label, fieldset:disabled input, fieldset:disabled button { opa
       if (ok) {
         adminPwd = pwd;
         setLoginBusy(true, 'טוענת את המסך...');
-        await Promise.all([loadCoordinators(), loadMatzpen()]); // המסך נפתח רק כשהרשימות מוכנות
+        await Promise.all([loadCoordinators(), loadMatzpen(), loadFacilitators()]); // המסך נפתח רק כשהרשימות מוכנות
         $('lockOverlay').style.display = 'none';
         $('mainContent').style.display = 'block';
         loadCourseList();
@@ -443,6 +461,83 @@ fieldset:disabled label, fieldset:disabled input, fieldset:disabled button { opa
     }
   }
 
+  // ---- מנחים: השלמה אוטומטית של שם, מייל וטלפון ----
+  async function loadFacilitators() {
+    try {
+      facilitators = await api('getFacilitators', { pwd: adminPwd });
+      $('facStatus').textContent = facilitators.length ? 'ברשימה עכשיו ' + facilitators.length + ' מנחים.' : 'עדיין לא הועלתה רשימת מנחים.';
+    } catch (e) {
+      $('facStatus').textContent = 'שגיאה בטעינת המנחים: ' + e.message;
+    }
+  }
+  function showFacSuggestions() {
+    const list = $('acListFac');
+    const q = normName($('facName').value);
+    facPhone = '';
+    $('facHint').textContent = '';
+    if (!facilitators.length || q.length < 2) { list.style.display = 'none'; return; }
+    facItems = facilitators.filter(function (f) { return normName(f[0]).indexOf(q) !== -1; }).slice(0, 20);
+    facActive = -1;
+    if (!facItems.length) { list.style.display = 'none'; return; }
+    list.innerHTML = facItems.map(function (f, i) {
+      return '<div class="ac-item" role="option" data-i="' + i + '">' + esc(f[0]) +
+        '<span class="ac-code" dir="ltr">' + esc(f[1] || f[2] || '') + '</span></div>';
+    }).join('');
+    list.querySelectorAll('.ac-item').forEach(function (el) {
+      el.onmousedown = function (ev) { ev.preventDefault(); pickFac(Number(el.dataset.i)); };
+    });
+    list.style.display = 'block';
+  }
+  function pickFac(i) {
+    const f = facItems[i];
+    if (!f) return;
+    $('facName').value = f[0];
+    $('facEmail').value = f[1] || '';
+    facPhone = f[2] || '';
+    $('facHint').textContent = '✔ נבחר מרשימת המנחים' + (f[1] ? '' : ' (אין מייל שמור - הקישור יישלח לרכז/ת)');
+    $('acListFac').style.display = 'none';
+  }
+  $('facName').oninput = showFacSuggestions;
+  $('facName').onblur = function () { setTimeout(function () { $('acListFac').style.display = 'none'; }, 150); };
+  $('facName').onkeydown = function (ev) {
+    const list = $('acListFac');
+    if (list.style.display !== 'block' || !facItems.length) return;
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      facActive = (facActive + (ev.key === 'ArrowDown' ? 1 : -1) + facItems.length) % facItems.length;
+      list.querySelectorAll('.ac-item').forEach(function (el, i) { el.classList.toggle('active', i === facActive); if (i === facActive) el.scrollIntoView({ block: 'nearest' }); });
+    } else if (ev.key === 'Enter' && facActive !== -1) { ev.preventDefault(); pickFac(facActive); }
+    else if (ev.key === 'Escape') { list.style.display = 'none'; }
+  };
+
+  /** טלפון ישראלי לפורמט של wa.me: 050-1234567 -> 972501234567 */
+  function waPhone(p) {
+    let d = String(p || '').replace(/\D/g, '');
+    if (!d) return '';
+    if (d.indexOf('972') === 0) return d;
+    if (d.charAt(0) === '0') return '972' + d.slice(1);
+    return d.length === 9 ? '972' + d : d;
+  }
+
+  $('facUploadBtn').onclick = async function () {
+    const f = $('facFile').files[0];
+    $('facMsg').innerHTML = '';
+    if (!f) { $('facMsg').innerHTML = '<div class="msg err">נא לבחור את קובץ המנחים</div>'; return; }
+    $('facUploadBtn').disabled = true;
+    $('facSpinner').style.display = 'block';
+    try {
+      const base64 = await readFileAsBase64(f);
+      const res = await api('uploadFacilitators', { pwd: adminPwd, base64: base64, mimeType: f.type, fileName: f.name });
+      $('facMsg').innerHTML = '<div class="msg ok">✔ נוספו ' + esc(res.added) + ' מנחים חדשים, עודכנו ' + esc(res.updated) + '. סה"כ ברשימה: ' + esc(res.count) + '.</div>';
+      $('facFile').value = '';
+      loadFacilitators();
+    } catch (e) {
+      $('facMsg').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>';
+    }
+    $('facUploadBtn').disabled = false;
+    $('facSpinner').style.display = 'none';
+  };
+
   async function uploadMatzpen() {
     const f = $('matzpenFile').files[0];
     $('matzpenMsg').innerHTML = '';
@@ -497,7 +592,9 @@ fieldset:disabled label, fieldset:disabled input, fieldset:disabled button { opa
         facilitatorName: facName, facilitatorEmail: facEmail,
         base64: base64, mimeType: file.type, fileName: file.name
       });
+      res.facPhone = facPhone;
       showCreated(res);
+      facPhone = ''; $('facHint').textContent = '';
       ['matzpenCode', 'courseName', 'facName', 'facEmail'].forEach(function (id) { $(id).value = ''; });
       nameAutoFilled = false; $('codeHint').textContent = '';
       fileInput.value = '';
@@ -523,7 +620,9 @@ fieldset:disabled label, fieldset:disabled input, fieldset:disabled button { opa
       'זה הקישור לסימון נוכחות בהשתלמות "' + res.courseName + '" (קוד מצפן ' + res.code + '):\n' +
       res.appUrl + '\n' +
       'נכנסים לקישור, מחפשים את ההשתלמות לפי הקוד ומסמנים נוכחות בכל מפגש.';
-    $('waBtn').href = 'https://wa.me/?text=' + encodeURIComponent(shareText);
+    const ph = waPhone(res.facPhone);
+    $('waBtn').href = 'https://wa.me/' + ph + '?text=' + encodeURIComponent(shareText);
+    $('waBtn').textContent = ph ? 'שליחה בוואטסאפ למנחה' : 'שליחה בוואטסאפ';
     $('copyBtn').textContent = 'העתקת קישור';
     $('shareBox').style.display = 'block';
   }
