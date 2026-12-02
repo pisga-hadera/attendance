@@ -108,8 +108,12 @@ hr.divider { border:0; border-top:1px solid var(--pg-border); margin:22px 0; }
     <div id="lockBox">
       <a class="pg-brand" href="index.html" style="justify-content:center;margin-bottom:14px;"><img class="pg-logo" src="logo.png" alt="פסג&quot;ה חדרה" onerror="this.style.display='none';this.nextElementSibling.style.display='inline'"><span class="pg-textlogo" style="display:none">פסג"ה חדרה</span></a>
       <h2>🔒 מסך ניהול</h2>
-      <input type="password" id="pwdInput" placeholder="סיסמה" autocomplete="current-password">
-      <button class="pg-btn primary" id="pwdBtn">כניסה</button>
+      <form id="loginForm" action="#" method="post" autocomplete="on">
+        <!-- שם משתמש מוסתר: דפדפנים שומרים סיסמה רק כשיש לה "שם משתמש" וטופס שנשלח -->
+        <input type="text" name="username" autocomplete="username" value="מסך רכז - נוכחות פסג&quot;ה" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;" tabindex="-1" aria-hidden="true" readonly>
+        <input type="password" id="pwdInput" name="password" placeholder="סיסמה" autocomplete="current-password">
+        <button class="pg-btn primary" id="pwdBtn" type="submit">כניסה</button>
+      </form>
       <div id="pwdMsg" class="msg err" style="display:none;"></div>
     </div>
   </div>
@@ -202,8 +206,7 @@ hr.divider { border:0; border-top:1px solid var(--pg-border); margin:22px 0; }
   let adminPwd = '';   // נשמר רק בזיכרון הדף, ונשלח לשרת בכל פעולת ניהול
   let shareText = '';
 
-  $('pwdBtn').onclick = checkPwd;
-  $('pwdInput').onkeydown = function (ev) { if (ev.key === 'Enter') checkPwd(); };
+  $('loginForm').onsubmit = function (ev) { ev.preventDefault(); checkPwd(); };
   $('submitBtn').onclick = createCourse;
   $('demoBtn').onclick = createDemo;
   $('copyBtn').onclick = copyLink;
