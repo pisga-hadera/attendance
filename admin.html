@@ -28,6 +28,7 @@
   --pg-surface:      #F7F8F8;
   --pg-border:       #E3E6E7;
   --pg-bg:           #FFFFFF;
+  --pg-wa:           #1F8A4C;
   --pg-radius-sm: 8px;
   --pg-radius:    16px;
   --pg-radius-lg: 24px;
@@ -51,40 +52,50 @@ body { font-family: var(--pg-font-body); background: var(--pg-tint); margin:0; d
 }
 .pg-header .pg-textlogo { font-family: var(--pg-font-head); font-weight:700; font-size:1.125rem; color: var(--pg-teal-ink); }
 #lockBox .pg-textlogo { display:block; margin: 0 auto 14px; font-family: var(--pg-font-head); font-weight:700; font-size:1.125rem; color: var(--pg-teal-ink); }
-.pg-header .pg-tagline { font-size:12px; color: var(--pg-muted); margin-inline-end:12px; }
-.wrap { max-width: 520px; margin: 0 auto; padding: 24px 20px 80px; position:relative; }
+.pg-admin-link {
+  display:flex; align-items:center; gap:6px; text-decoration:none; color: var(--pg-teal-ink);
+  font-size:0.8125rem; font-weight:600; background: var(--pg-teal-tint); padding:7px 12px;
+  border-radius: var(--pg-radius-pill); white-space:nowrap;
+}
+.wrap { max-width: 520px; margin: 0 auto; padding: 24px 16px 80px; position:relative; }
 h1 { font-family: var(--pg-font-head); font-weight:700; color: var(--pg-text);
   font-size: clamp(1.3rem, 5vw, 1.6rem); text-align:center; margin: 8px 0 0; }
+h2.card-title { font-family: var(--pg-font-head); font-size:1.125rem; color: var(--pg-teal-ink); margin:0 0 4px; }
 .pg-seam { height:4px; border:0; border-radius:2px; margin: 14px 0 22px;
   background: linear-gradient(to left, var(--pg-orange) 50%, var(--pg-turquoise) 50%); }
 .card { background: var(--pg-bg); border-radius: var(--pg-radius-lg); padding: 22px; margin-bottom: 18px;
   box-shadow: 0 2px 8px rgba(37,96,105,.08), 0 12px 32px rgba(37,96,105,.06); }
 label { display:block; font-size:0.9375rem; font-weight:600; color: var(--pg-body); margin: 14px 0 6px; }
-input[type=text], input[type=password], input[type=file] {
+label .opt { font-weight:400; color: var(--pg-muted); font-size:0.8125rem; }
+input[type=text], input[type=email], input[type=password], input[type=file], select {
   width:100%; box-sizing:border-box; padding:12px 14px; border:1px solid var(--pg-border);
   border-radius: var(--pg-radius-sm); font-size:1.0625rem; font-family: var(--pg-font-body);
   background: var(--pg-surface); color: var(--pg-text);
 }
-input:focus { outline:2px solid var(--pg-turquoise); outline-offset:1px; }
-button.pg-btn {
+input:focus, select:focus { outline:2px solid var(--pg-turquoise); outline-offset:1px; }
+button.pg-btn, a.pg-btn {
+  display:block; text-align:center; text-decoration:none;
   font-family: var(--pg-font-body); font-weight:700; font-size:1.0625rem; border:none; cursor:pointer;
   border-radius: var(--pg-radius-pill); padding: 14px 20px; width:100%; margin-top:16px;
   transition: transform .08s ease;
 }
-button.pg-btn:active { transform: scale(0.98); }
-button.pg-btn.primary { background: var(--pg-orange); color: var(--pg-on-orange); }
-button.pg-btn.primary:disabled { opacity:.55; cursor:default; }
-button.pg-btn.secondary { background: var(--pg-teal-tint); color: var(--pg-teal-ink); font-size:0.9375rem; padding:11px 16px; }
-button.pg-btn.ghost { background: transparent; border:1.5px dashed var(--pg-teal-ink); color: var(--pg-teal-ink); font-size:0.9375rem; padding:11px 16px; }
-.msg { margin-top:14px; padding:14px 16px; border-radius: var(--pg-radius); font-size:0.9375rem; font-weight:600; }
+button.pg-btn:active, a.pg-btn:active { transform: scale(0.98); }
+.pg-btn.primary { background: var(--pg-orange); color: var(--pg-on-orange); }
+.pg-btn.primary:disabled { opacity:.55; cursor:default; }
+.pg-btn.secondary { background: var(--pg-teal-tint); color: var(--pg-teal-ink); font-size:0.9375rem; padding:11px 16px; }
+.pg-btn.ghost { background: transparent; border:1.5px dashed var(--pg-teal-ink); color: var(--pg-teal-ink); font-size:0.9375rem; padding:11px 16px; }
+.pg-btn.wa { background: var(--pg-wa); color:#fff; font-size:0.9375rem; padding:11px 16px; }
+.btn-row { display:flex; gap:10px; }
+.btn-row > * { flex:1; }
+.msg { margin-top:14px; padding:14px 16px; border-radius: var(--pg-radius); font-size:0.9375rem; font-weight:600; overflow-wrap:anywhere; }
 .msg.ok { background: var(--pg-orange-tint); color: var(--pg-orange-ink); }
 .msg.err { background: #FBEAEA; color: var(--pg-coral-ink); }
+.msg.warn { background: #FFF4D6; color: #7A5300; }
+.msg a { color: inherit; }
 .spinner { display:none; text-align:center; margin-top:12px; font-size:0.9375rem; color: var(--pg-muted); }
-.pg-back { display:block; text-align:center; margin-bottom:18px; color: var(--pg-teal-ink); font-size:0.9375rem; text-decoration:none; font-weight:600; }
-#lockOverlay { position:fixed; inset:0; background: var(--pg-tint); display:flex; align-items:center; justify-content:center; z-index:50; }
-#lockBox { background: var(--pg-bg); border-radius: var(--pg-radius-lg); box-shadow: 0 12px 32px rgba(37,96,105,.15); padding:32px; width:280px; text-align:center; }
+#lockOverlay { position:fixed; inset:0; background: var(--pg-tint); display:flex; align-items:center; justify-content:center; z-index:50; padding:16px; }
+#lockBox { background: var(--pg-bg); border-radius: var(--pg-radius-lg); box-shadow: 0 12px 32px rgba(37,96,105,.15); padding:32px; width:100%; max-width:300px; text-align:center; }
 #lockBox h2 { color: var(--pg-teal-ink); font-family: var(--pg-font-head); font-size:1.15rem; margin-top:0; }
-#lockBox img { height:40px; display:block; margin: 0 auto 14px; }
 #mainContent { display:none; }
 hr.divider { border:0; border-top:1px solid var(--pg-border); margin:22px 0; }
 .small-note { font-size:0.8125rem; color: var(--pg-muted); text-align:center; margin-top:8px; }
@@ -113,30 +124,59 @@ hr.divider { border:0; border-top:1px solid var(--pg-border); margin:22px 0; }
       <hr class="pg-seam">
 
       <div class="card">
-        <button class="pg-btn secondary" id="refreshBtn">🔄 רענן רשימת השתלמויות מהקטלוג</button>
-        <div id="refreshMsg" class="spinner"></div>
+        <label for="coordSelect">רכז/ת</label>
+        <select id="coordSelect"><option value="">טוענת רשימת רכזים...</option></select>
 
         <label for="matzpenCode">מספר ההשתלמות במצפן</label>
-        <input type="text" id="matzpenCode" placeholder="לדוגמה: 201412">
+        <input type="text" id="matzpenCode" placeholder="לדוגמה: 201412" inputmode="numeric">
+
+        <label for="courseName">שם ההשתלמות</label>
+        <input type="text" id="courseName">
+
+        <label for="facName">שם המנחה <span class="opt">(רשות)</span></label>
+        <input type="text" id="facName">
+
+        <label for="facEmail">מייל המנחה <span class="opt">(רשות - אם ריק, הקישור יישלח אלייך)</span></label>
+        <input type="email" id="facEmail" dir="ltr" placeholder="name@example.com">
 
         <label for="fileInput">קובץ אקסל עם רשימת המשתתפים (ת"ז, שם, דוא"ל, פסגה)</label>
         <input type="file" id="fileInput" accept=".xlsx,.xls">
 
         <button class="pg-btn primary" id="submitBtn">🚀 צור דוח נוכחות</button>
-        <div class="spinner" id="submitSpinner">שולחת, רגע בבקשה...</div>
+        <div class="spinner" id="submitSpinner">יוצרת, רגע בבקשה...</div>
         <div id="resultMsg"></div>
+        <div id="shareBox" style="display:none;">
+          <div class="btn-row">
+            <a class="pg-btn wa" id="waBtn" target="_blank" rel="noopener">שליחה בוואטסאפ</a>
+            <button class="pg-btn secondary" id="copyBtn" type="button">העתקת קישור</button>
+          </div>
+        </div>
+      </div>
 
-        <hr class="divider">
-        <button class="pg-btn ghost" id="demoBtn">✨ צור השתלמות לדוגמה לבדיקה</button>
+      <div class="card">
+        <h2 class="card-title">📤 שליחה חוזרת של קובץ מצפן</h2>
+        <div class="small-note" style="text-align:right;margin-top:0;">שולח שוב את קובץ הנוכחות של מפגש שכבר סומן, לרכז/ת של ההשתלמות.</div>
+        <label for="resendCourse">השתלמות</label>
+        <select id="resendCourse"><option value="">טוענת...</option></select>
+        <label for="resendDate">תאריך המפגש</label>
+        <select id="resendDate" disabled><option value="">קודם בוחרים השתלמות</option></select>
+        <button class="pg-btn secondary" id="resendBtn">שליחה חוזרת</button>
+        <div class="spinner" id="resendSpinner">שולחת...</div>
+        <div id="resendMsg"></div>
+      </div>
+
+      <div class="card">
+        <button class="pg-btn ghost" id="demoBtn" style="margin-top:0;">✨ צור השתלמות לדוגמה לבדיקה</button>
         <div class="spinner" id="demoSpinner">יוצרת דמו...</div>
         <div id="demoMsg"></div>
-        <div class="small-note">יוצר השתלמות פיקטיבית עם 5 משתתפים, בלי צורך בקובץ אקסל - נוח לבדיקת המערכת.</div>
+        <div class="small-note">יוצר השתלמות פיקטיבית עם 5 משתתפים, בלי צורך בקובץ אקסל. המיילים שלה נשלחים אלייך.</div>
       </div>
     </div>
   </div>
 
 <script>
   const API_URL = 'https://script.google.com/macros/s/AKfycbycWciCqw49AsA_DP1ctMYZPSzWs2LAYT0iuylTO9JY_td-LM6K_1AD7abUJ9GqTloT/exec';
+  const LAST_COORD_KEY = 'pg_attendance_last_coord';
 
   async function api(action, params) {
     let res;
@@ -156,14 +196,20 @@ hr.divider { border:0; border-top:1px solid var(--pg-border); margin:22px 0; }
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
+  function storeGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function storeSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 
-  let adminPwd = '';   // נשמר רק בזיכרון הדף, ונשלח לשרת בכל פעולת ניהול (השרת בודק אותו בכל פעם)
+  let adminPwd = '';   // נשמר רק בזיכרון הדף, ונשלח לשרת בכל פעולת ניהול
+  let shareText = '';
 
   $('pwdBtn').onclick = checkPwd;
   $('pwdInput').onkeydown = function (ev) { if (ev.key === 'Enter') checkPwd(); };
-  $('refreshBtn').onclick = refreshList;
   $('submitBtn').onclick = createCourse;
   $('demoBtn').onclick = createDemo;
+  $('copyBtn').onclick = copyLink;
+  $('coordSelect').onchange = function () { storeSet(LAST_COORD_KEY, $('coordSelect').value); };
+  $('resendCourse').onchange = loadResendDates;
+  $('resendBtn').onclick = resendFile;
 
   async function checkPwd() {
     const pwd = $('pwdInput').value;
@@ -175,6 +221,8 @@ hr.divider { border:0; border-top:1px solid var(--pg-border); margin:22px 0; }
         adminPwd = pwd;
         $('lockOverlay').style.display = 'none';
         $('mainContent').style.display = 'block';
+        loadCoordinators();
+        loadCourseList();
       } else {
         msg.textContent = 'סיסמה שגויה';
         msg.style.display = 'block';
@@ -185,16 +233,20 @@ hr.divider { border:0; border-top:1px solid var(--pg-border); margin:22px 0; }
     }
   }
 
-  async function refreshList() {
-    const el = $('refreshMsg');
-    el.style.display = 'block';
-    el.textContent = 'מרעננת...';
+  async function loadCoordinators() {
+    const sel = $('coordSelect');
     try {
-      const n = await api('refreshMenachimTab', { pwd: adminPwd });
-      el.textContent = '✔ עודכנו ' + n + ' השתלמויות מהקטלוג';
-      setTimeout(function () { el.style.display = 'none'; }, 3000);
+      const list = await api('getCoordinators', { pwd: adminPwd });
+      if (!list.length) {
+        sel.innerHTML = '<option value="">אין רכזים בטאב "רכזים" בקובץ המאסטר</option>';
+        return;
+      }
+      sel.innerHTML = '<option value="">בחרי רכז/ת</option>' +
+        list.map(function (c) { return '<option value="' + esc(c.name) + '">' + esc(c.name) + '</option>'; }).join('');
+      const last = storeGet(LAST_COORD_KEY);
+      if (last && list.some(function (c) { return c.name === last; })) sel.value = last;
     } catch (e) {
-      el.textContent = 'שגיאה: ' + e.message;
+      sel.innerHTML = '<option value="">שגיאה בטעינת הרכזים: ' + esc(e.message) + '</option>';
     }
   }
 
@@ -208,28 +260,121 @@ hr.divider { border:0; border-top:1px solid var(--pg-border); margin:22px 0; }
   }
 
   async function createCourse() {
+    const coordName = $('coordSelect').value;
     const code = $('matzpenCode').value.trim();
+    const name = $('courseName').value.trim();
+    const facName = $('facName').value.trim();
+    const facEmail = $('facEmail').value.trim();
     $('resultMsg').innerHTML = '';
-    if (!code) { showResult(false, 'נא להזין מספר השתלמות במצפן'); return; }
+    $('shareBox').style.display = 'none';
+    if (!coordName) { showResult('err', 'נא לבחור רכז/ת'); return; }
+    if (!code) { showResult('err', 'נא להזין מספר השתלמות במצפן'); return; }
+    if (!name) { showResult('err', 'נא להזין שם השתלמות'); return; }
+    if (facEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(facEmail)) { showResult('err', 'מייל המנחה לא תקין. אפשר לתקן או להשאיר ריק.'); return; }
     const fileInput = $('fileInput');
-    if (!fileInput.files.length) { showResult(false, 'נא לבחור קובץ אקסל'); return; }
+    if (!fileInput.files.length) { showResult('err', 'נא לבחור קובץ אקסל'); return; }
 
     $('submitBtn').disabled = true;
     $('submitSpinner').style.display = 'block';
     const file = fileInput.files[0];
     try {
       const base64 = await readFileAsBase64(file);
-      const res = await api('createCourseFromUpload', { pwd: adminPwd, code: code, base64: base64, mimeType: file.type, fileName: file.name });
-      showResult(true, '🎉 ההשתלמות "' + esc(res.courseName) + '" נוצרה בהצלחה עם ' + esc(res.participantsCount) + ' משתתפים.');
+      const res = await api('createCourseFromUpload', {
+        pwd: adminPwd, code: code, name: name, coordName: coordName,
+        facilitatorName: facName, facilitatorEmail: facEmail,
+        base64: base64, mimeType: file.type, fileName: file.name
+      });
+      showCreated(res);
+      ['matzpenCode', 'courseName', 'facName', 'facEmail'].forEach(function (id) { $(id).value = ''; });
+      fileInput.value = '';
+      loadCourseList();
     } catch (e) {
-      showResult(false, esc(e.message || 'אירעה שגיאה'));
+      showResult('err', esc(e.message || 'אירעה שגיאה'));
     }
     $('submitBtn').disabled = false;
     $('submitSpinner').style.display = 'none';
   }
 
-  function showResult(ok, html) {
-    $('resultMsg').innerHTML = '<div class="msg ' + (ok ? 'ok' : 'err') + '">' + html + '</div>';
+  /** הודעת הצלחה + כפתורי וואטסאפ והעתקה. */
+  function showCreated(res) {
+    let note;
+    if (res.linkSentTo === 'facilitator') note = 'מייל עם הקישור נשלח למנחה.';
+    else if (res.linkSentTo === 'coordinator') note = 'לא הוזן מייל למנחה, ולכן הקישור נשלח אלייך במייל. אפשר גם לשלוח אותו למנחה מכאן:';
+    else note = 'הקישור לא נשלח במייל' + (res.linkError ? ' (' + esc(res.linkError) + ')' : '') + '. יש לשלוח אותו למנחה מכאן:';
+    showResult(res.linkSentTo === 'none' ? 'warn' : 'ok',
+      '🎉 דוח הנוכחות להשתלמות "' + esc(res.courseName) + '" נוצר עם ' + esc(res.participantsCount) + ' משתתפים.<br>' +
+      note + '<br><a href="' + esc(res.appUrl) + '" target="_blank" dir="ltr">' + esc(res.appUrl) + '</a>');
+
+    shareText = 'שלום' + (res.facilitatorName ? ' ' + res.facilitatorName : '') + ',\n' +
+      'זה הקישור לסימון נוכחות בהשתלמות "' + res.courseName + '" (קוד מצפן ' + res.code + '):\n' +
+      res.appUrl + '\n' +
+      'נכנסים לקישור, מחפשים את ההשתלמות לפי הקוד ומסמנים נוכחות בכל מפגש.';
+    $('waBtn').href = 'https://wa.me/?text=' + encodeURIComponent(shareText);
+    $('copyBtn').textContent = 'העתקת קישור';
+    $('shareBox').style.display = 'block';
+  }
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(shareText);
+      $('copyBtn').textContent = '✔ הועתק';
+    } catch (e) {
+      try { window.prompt('העתיקי את ההודעה:', shareText); } catch (e2) {}
+    }
+  }
+
+  function showResult(kind, html) {
+    $('resultMsg').innerHTML = '<div class="msg ' + kind + '">' + html + '</div>';
+  }
+
+  // ---- שליחה חוזרת של קובץ מצפן ----
+  async function loadCourseList() {
+    const sel = $('resendCourse');
+    try {
+      const list = await api('listCourses', { pwd: adminPwd });
+      sel.innerHTML = '<option value="">בחרי השתלמות</option>' + list.map(function (c) {
+        return '<option value="' + esc(c.tabName) + '">' + esc(c.code) + ' — ' + esc(c.name) + '</option>';
+      }).join('');
+      $('resendDate').innerHTML = '<option value="">קודם בוחרים השתלמות</option>';
+      $('resendDate').disabled = true;
+    } catch (e) {
+      sel.innerHTML = '<option value="">שגיאה: ' + esc(e.message) + '</option>';
+    }
+  }
+
+  async function loadResendDates() {
+    const tab = $('resendCourse').value;
+    const dSel = $('resendDate');
+    $('resendMsg').innerHTML = '';
+    dSel.disabled = true;
+    if (!tab) { dSel.innerHTML = '<option value="">קודם בוחרים השתלמות</option>'; return; }
+    dSel.innerHTML = '<option value="">טוענת תאריכים...</option>';
+    try {
+      const dates = await api('getCourseDates', { pwd: adminPwd, tabName: tab });
+      if ($('resendCourse').value !== tab) return; // בינתיים נבחרה השתלמות אחרת
+      if (!dates.length) { dSel.innerHTML = '<option value="">עדיין לא סומנה נוכחות בהשתלמות הזו</option>'; return; }
+      dSel.innerHTML = dates.slice().reverse().map(function (d) { return '<option value="' + esc(d) + '">' + esc(d) + '</option>'; }).join('');
+      dSel.disabled = false;
+    } catch (e) {
+      dSel.innerHTML = '<option value="">שגיאה: ' + esc(e.message) + '</option>';
+    }
+  }
+
+  async function resendFile() {
+    const tab = $('resendCourse').value;
+    const dateStr = $('resendDate').value;
+    if (!tab || !dateStr) { $('resendMsg').innerHTML = '<div class="msg err">נא לבחור השתלמות ותאריך</div>'; return; }
+    $('resendBtn').disabled = true;
+    $('resendSpinner').style.display = 'block';
+    $('resendMsg').innerHTML = '';
+    try {
+      const res = await api('resendMatzpenFile', { pwd: adminPwd, tabName: tab, dateStr: dateStr });
+      $('resendMsg').innerHTML = '<div class="msg ok">✔ הקובץ נשלח אל ' + esc(res.sentTo) + ' (' + esc(res.presentCount) + ' נוכחים).</div>';
+    } catch (e) {
+      $('resendMsg').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>';
+    }
+    $('resendBtn').disabled = false;
+    $('resendSpinner').style.display = 'none';
   }
 
   async function createDemo() {
@@ -239,6 +384,7 @@ hr.divider { border:0; border-top:1px solid var(--pg-border); margin:22px 0; }
     try {
       await api('createDemoCourse', { pwd: adminPwd });
       $('demoMsg').innerHTML = '<div class="msg ok">✨ נוצרה השתלמות לדוגמה בקוד <b>DEMO-001</b>. עברי למסך המנחה וחפשי אותה!</div>';
+      loadCourseList();
     } catch (e) {
       $('demoMsg').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>';
     }
