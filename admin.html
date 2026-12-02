@@ -101,6 +101,20 @@ hr.divider { border:0; border-top:1px solid var(--pg-border); margin:22px 0; }
 .small-note { font-size:0.8125rem; color: var(--pg-muted); text-align:center; margin-top:8px; }
 .pg-brand { text-decoration:none; display:flex; align-items:center; }
 .pg-logo { height:40px; display:block; }
+.ac-wrap { position:relative; }
+fieldset:disabled label, fieldset:disabled input, fieldset:disabled button { opacity:.5; }
+.spin { display:inline-block; width:18px; height:18px; border:3px solid currentColor; border-top-color:transparent;
+  border-radius:50%; animation: pgspin .8s linear infinite; vertical-align:-3px; margin-inline-end:8px; }
+@keyframes pgspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2s; } }
+.ac-list { position:absolute; inset-inline:0; top:100%; z-index:20; margin-top:4px; background: var(--pg-bg);
+  border:1px solid var(--pg-border); border-radius: var(--pg-radius-sm); box-shadow: 0 8px 24px rgba(37,96,105,.15);
+  max-height:280px; overflow-y:auto; display:none; }
+.ac-item { padding:10px 14px; cursor:pointer; border-bottom:1px solid var(--pg-border); font-size:0.9375rem; }
+.ac-item:last-child { border-bottom:none; }
+.ac-item:hover, .ac-item.active { background: var(--pg-teal-tint); }
+.ac-item .ac-code { color: var(--pg-muted); font-size:0.8125rem; margin-inline-start:6px; }
+.ac-note { padding:8px 14px; font-size:0.8125rem; color: var(--pg-muted); background: var(--pg-surface); }
 </style>
 </head>
 <body>
@@ -130,14 +144,19 @@ hr.divider { border:0; border-top:1px solid var(--pg-border); margin:22px 0; }
       <div class="card">
         <label for="coordSelect">רכז/ת</label>
         <select id="coordSelect"><option value="">טוענת רשימת רכזים...</option></select>
+        <div id="coordHint" class="small-note" style="text-align:right;margin-top:6px;color:var(--pg-orange-ink);font-weight:600;">קודם בוחרים רכז/ת - אחר כך אפשר למלא את שאר הפרטים</div>
+        <fieldset id="courseFields" style="border:0;padding:0;margin:0;min-width:0;">
 
         <label for="matzpenCode">מספר ההשתלמות במצפן</label>
         <input type="text" id="matzpenCode" placeholder="לדוגמה: 201412" inputmode="numeric">
 
         <div id="codeHint" class="small-note" style="text-align:right;margin-top:6px;"></div>
 
-        <label for="courseName">שם ההשתלמות</label>
-        <input type="text" id="courseName">
+        <label for="courseName">שם ההשתלמות <span class="opt">(מקלידים חלק מהשם ובוחרים מהרשימה)</span></label>
+        <div class="ac-wrap">
+          <input type="text" id="courseName" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="acList">
+          <div class="ac-list" id="acList" role="listbox"></div>
+        </div>
 
         <label for="facName">שם המנחה <span class="opt">(רשות)</span></label>
         <input type="text" id="facName">
@@ -149,6 +168,7 @@ hr.divider { border:0; border-top:1px solid var(--pg-border); margin:22px 0; }
         <input type="file" id="fileInput" accept=".xlsx,.xls">
 
         <button class="pg-btn primary" id="submitBtn">🚀 צור דוח נוכחות</button>
+        </fieldset>
         <div class="spinner" id="submitSpinner">יוצרת, רגע בבקשה...</div>
         <div id="resultMsg"></div>
         <div id="shareBox" style="display:none;">
@@ -219,37 +239,67 @@ hr.divider { border:0; border-top:1px solid var(--pg-border); margin:22px 0; }
   let adminPwd = '';   // נשמר רק בזיכרון הדף, ונשלח לשרת בכל פעולת ניהול
   let shareText = '';
   let matzpenMap = {};       // מספר מצפן -> שם ההשתלמות
+  let matzpenRows = [];      // [[מספר, שם, שם יוצר], ...]
+  let acItems = [];          // ההצעות המוצגות כרגע
+  let acActive = -1;
   let nameAutoFilled = false; // השם מולא אוטומטית (ולכן מותר להחליף אותו)
 
   $('loginForm').onsubmit = function (ev) { ev.preventDefault(); checkPwd(); };
   $('submitBtn').onclick = createCourse;
   $('demoBtn').onclick = createDemo;
   $('copyBtn').onclick = copyLink;
-  $('coordSelect').onchange = function () { storeSet(LAST_COORD_KEY, $('coordSelect').value); };
+  $('coordSelect').onchange = function () {
+    storeSet(LAST_COORD_KEY, $('coordSelect').value);
+    updateCoordLock();
+    if ($('courseName').value && !nameAutoFilled) return;
+    $('courseName').value = ''; $('matzpenCode').value = ''; $('codeHint').textContent = ''; nameAutoFilled = false;
+  };
+  /** כל עוד לא נבחר רכז - שאר שדות הטופס נעולים. */
+  function updateCoordLock() {
+    const chosen = !!$('coordSelect').value;
+    $('courseFields').disabled = !chosen;
+    $('coordHint').style.display = chosen ? 'none' : 'block';
+  }
+  updateCoordLock();
   $('resendCourse').onchange = loadResendDates;
   $('resendBtn').onclick = resendFile;
   $('matzpenCode').oninput = onCodeInput;
-  $('courseName').oninput = function () { nameAutoFilled = false; };
+  $('courseName').oninput = function () { nameAutoFilled = false; showSuggestions(); };
+  $('courseName').onfocus = showSuggestions;
+  $('courseName').onkeydown = onAcKey;
+  $('courseName').onblur = function () { setTimeout(hideSuggestions, 150); };
   $('matzpenBtn').onclick = uploadMatzpen;
+
+  function setLoginBusy(busy, text) {
+    const btn = $('pwdBtn');
+    btn.disabled = busy;
+    $('pwdInput').disabled = busy;
+    btn.innerHTML = busy ? '<span class="spin" aria-hidden="true"></span>' + esc(text) : 'כניסה';
+  }
 
   async function checkPwd() {
     const pwd = $('pwdInput').value;
     const msg = $('pwdMsg');
     msg.style.display = 'none';
+    if (!pwd) return;
+    setLoginBusy(true, 'בודקת סיסמה...');
     try {
       const ok = await api('verifyAdminPassword', { pwd: pwd });
       if (ok) {
         adminPwd = pwd;
+        setLoginBusy(true, 'טוענת את המסך...');
+        await Promise.all([loadCoordinators(), loadMatzpen()]); // המסך נפתח רק כשהרשימות מוכנות
         $('lockOverlay').style.display = 'none';
         $('mainContent').style.display = 'block';
-        loadCoordinators();
         loadCourseList();
-        loadMatzpen();
       } else {
+        setLoginBusy(false);
         msg.textContent = 'סיסמה שגויה';
         msg.style.display = 'block';
+        $('pwdInput').focus();
       }
     } catch (e) {
+      setLoginBusy(false);
       msg.textContent = e.message;
       msg.style.display = 'block';
     }
@@ -267,6 +317,7 @@ hr.divider { border:0; border-top:1px solid var(--pg-border); margin:22px 0; }
         list.map(function (c) { return '<option value="' + esc(c.name) + '">' + esc(c.name) + '</option>'; }).join('');
       const last = storeGet(LAST_COORD_KEY);
       if (last && list.some(function (c) { return c.name === last; })) sel.value = last;
+      updateCoordLock();
     } catch (e) {
       sel.innerHTML = '<option value="">שגיאה בטעינת הרכזים: ' + esc(e.message) + '</option>';
     }
@@ -277,6 +328,7 @@ hr.divider { border:0; border-top:1px solid var(--pg-border); margin:22px 0; }
     try {
       const rows = await api('getMatzpenCourses', { pwd: adminPwd });
       matzpenMap = {};
+      matzpenRows = rows;
       rows.forEach(function (r) { matzpenMap[r[0]] = r[1]; });
       $('matzpenStatus').textContent = rows.length
         ? 'ברשימה עכשיו ' + rows.length + ' השתלמויות.'
@@ -298,6 +350,64 @@ hr.divider { border:0; border-top:1px solid var(--pg-border); margin:22px 0; }
     } else {
       if (nameAutoFilled) { nameEl.value = ''; nameAutoFilled = false; }
       hint.textContent = (code && Object.keys(matzpenMap).length) ? 'המספר לא נמצא בדוח מצפן - אפשר להקליד את השם ידנית.' : '';
+    }
+  }
+
+  // ---- הצעות לשם ההשתלמות לפי הרכז שנבחר ----
+  function normName(s) { return String(s || '').replace(/[׳'"`\-]/g, ' ').replace(/\s+/g, ' ').trim(); }
+  /** האם "שם יוצר" בדוח הוא הרכז: שם זהה, או שכל המילים של השם הקצר מופיעות בארוך. */
+  function samePerson(a, b) {
+    a = normName(a); b = normName(b);
+    if (!a || !b) return false;
+    if (a === b) return true;
+    const wa = a.split(' '), wb = b.split(' ');
+    const shortW = wa.length <= wb.length ? wa : wb, longW = wa.length <= wb.length ? wb : wa;
+    return shortW.length >= 2 && shortW.every(function (w) { return longW.indexOf(w) !== -1; });
+  }
+
+  function showSuggestions() {
+    const q = normName($('courseName').value);
+    const coord = $('coordSelect').value;
+    const list = $('acList');
+    if (!matzpenRows.length) { hideSuggestions(); return; }
+    const mine = coord ? matzpenRows.filter(function (r) { return samePerson(r[2], coord); }) : [];
+    const pool = mine.length ? mine : matzpenRows;
+    acItems = pool.filter(function (r) { return !q || normName(r[1]).indexOf(q) !== -1 || r[0].indexOf(q) !== -1; }).slice(0, 30);
+    acActive = -1;
+    let html = '';
+    if (coord && !mine.length) html += '<div class="ac-note">לא נמצאו בדוח השתלמויות של ' + esc(coord) + ' - מוצגות כל ההשתלמויות</div>';
+    else if (mine.length) html += '<div class="ac-note">ההשתלמויות של ' + esc(coord) + ' בדוח מצפן</div>';
+    if (!acItems.length) html += '<div class="ac-note">אין התאמה - אפשר להקליד את השם ידנית</div>';
+    html += acItems.map(function (r, i) {
+      return '<div class="ac-item" role="option" data-i="' + i + '">' + esc(r[1]) + '<span class="ac-code">' + esc(r[0]) + '</span></div>';
+    }).join('');
+    list.innerHTML = html;
+    list.querySelectorAll('.ac-item').forEach(function (el) {
+      el.onmousedown = function (ev) { ev.preventDefault(); pickSuggestion(Number(el.dataset.i)); };
+    });
+    list.style.display = 'block';
+  }
+  function hideSuggestions() { $('acList').style.display = 'none'; acActive = -1; }
+  function pickSuggestion(i) {
+    const r = acItems[i];
+    if (!r) return;
+    $('courseName').value = r[1];
+    $('matzpenCode').value = r[0];
+    nameAutoFilled = true;
+    $('codeHint').textContent = '✔ נמצא בדוח מצפן';
+    hideSuggestions();
+  }
+  function onAcKey(ev) {
+    const list = $('acList');
+    if (list.style.display !== 'block' || !acItems.length) return;
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      acActive = (acActive + (ev.key === 'ArrowDown' ? 1 : -1) + acItems.length) % acItems.length;
+      list.querySelectorAll('.ac-item').forEach(function (el, i) { el.classList.toggle('active', i === acActive); if (i === acActive) el.scrollIntoView({ block: 'nearest' }); });
+    } else if (ev.key === 'Enter' && acActive !== -1) {
+      ev.preventDefault(); pickSuggestion(acActive);
+    } else if (ev.key === 'Escape') {
+      hideSuggestions();
     }
   }
 
