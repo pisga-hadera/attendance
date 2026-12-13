@@ -97,6 +97,11 @@ button.pg-btn.primary:disabled { opacity:.55; cursor:default; }
 }
 .row:last-child { border-bottom:none; }
 .name { font-size:1.0625rem; font-weight:600; }
+.who { display:flex; flex-direction:column; gap:4px; align-items:flex-start; }
+.pay { display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:0.8125rem; }
+.pay .tag { background:#FFF1E2; color:#8A4B00; border:1px solid #F9A349; border-radius:999px; padding:2px 10px; font-weight:600; }
+.pay .tag.fac { background:#F1F2F2; color:#5E6366; border-color:#D5D8DA; font-weight:400; }
+.pay button { font:inherit; font-size:0.8125rem; background:none; border:none; color:#256069; text-decoration:underline; cursor:pointer; padding:2px 4px; }
 .toggle { display:flex; gap:8px; }
 .toggle button {
   padding:9px 18px; border-radius: var(--pg-radius-pill); border:1px solid var(--pg-border);
@@ -232,7 +237,7 @@ button.pg-btn.primary:disabled { opacity:.55; cursor:default; }
       const row = document.createElement('div');
       row.className = 'row';
       row.innerHTML =
-        '<span class="name">' + esc(p.name) + '</span>' +
+        '<span class="who"><span class="name">' + esc(p.name) + '</span>' + payHtml(p) + '</span>' +
         '<span class="toggle">' +
           '<button type="button" class="present" data-k="' + esc(p.k) + '">נוכח/ת</button>' +
           '<button type="button" class="absent" data-k="' + esc(p.k) + '">נעדר/ת</button>' +
@@ -241,6 +246,7 @@ button.pg-btn.primary:disabled { opacity:.55; cursor:default; }
     });
     list.querySelectorAll('button.present').forEach(function (btn) { btn.onclick = function () { setMark(btn.dataset.k, 'V'); }; });
     list.querySelectorAll('button.absent').forEach(function (btn) { btn.onclick = function () { setMark(btn.dataset.k, 'X'); }; });
+    bindPayButtons(list, data.participants);
 
     // בוחר תאריכים: מפגש חדש (ברירת מחדל), או אחד הקיימים לעדכון
     const sel = $('dateSelect');
@@ -253,6 +259,40 @@ button.pg-btn.primary:disabled { opacity:.55; cursor:default; }
 
     $('searchCard').classList.add('hidden');
     $('attendanceCard').classList.remove('hidden');
+  }
+
+  /* ---- סטטוס תשלום: תגית ליד השם + כפתור "שולם" למנחה ---- */
+  function payHtml(p) {
+    if (!p.unpaid) return '';
+    if (p.facPaid) {
+      return '<span class="pay" data-pk="' + esc(p.k) + '"><span class="tag fac">✔ שולם לפי המנחה (' + esc(p.facPaid) + ')</span>' +
+        '<button type="button" data-pay="0">ביטול</button></span>';
+    }
+    return '<span class="pay" data-pk="' + esc(p.k) + '"><span class="tag">⚠ לא שולמו דמי השתלמות' + (p.asOf ? ' (נכון ל-' + esc(p.asOf) + ')' : '') + '</span>' +
+      '<button type="button" data-pay="1">שולם</button></span>';
+  }
+  function bindPayButtons(list, participants) {
+    const byK = {};
+    participants.forEach(function (p) { byK[p.k] = p; });
+    list.querySelectorAll('.pay button').forEach(function (btn) {
+      btn.onclick = async function () {
+        const box = btn.closest('.pay');
+        const p = byK[box.dataset.pk];
+        const paid = btn.dataset.pay === '1';
+        btn.disabled = true;
+        try {
+          const res = await api('markPaid', { tabName: currentTab, k: p.k, paid: paid });
+          p.facPaid = res.facPaid;
+          const tmp = document.createElement('div');
+          tmp.innerHTML = payHtml(p);
+          box.replaceWith(tmp.firstChild);
+          bindPayButtons(list, participants);
+        } catch (e) {
+          btn.disabled = false;
+          alert(e.message);
+        }
+      };
+    });
   }
 
   async function onDateChoiceChange() {
@@ -331,7 +371,8 @@ button.pg-btn.primary:disabled { opacity:.55; cursor:default; }
       $('submitSpinner').style.display = 'none';
       $('attMsg').innerHTML =
         '<div class="msg ok">🎉 הנוכחות נשמרה: ' + esc(res.presentCount) + ' מתוך ' + esc(res.totalCount) +
-        ' נוכחים. קובץ למצפן נשלח לרכז, והודעות נשלחו אוטומטית לנעדרים.</div>';
+        ' נוכחים. קובץ למצפן נשלח לרכז, והודעות נשלחו אוטומטית לנעדרים.' +
+        (res.paymentReminders ? ' נשלחו ' + esc(res.paymentReminders) + ' תזכורות על דמי השתלמות.' : '') + '</div>';
     } catch (e) {
       $('submitSpinner').style.display = 'none';
       $('submitAttBtn').disabled = false;
