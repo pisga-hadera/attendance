@@ -615,18 +615,21 @@ fieldset:disabled label, fieldset:disabled input, fieldset:disabled button { opa
       let email = colBy_(heads, isEmailHead_);
       if (email < 0) email = colByContent_(rows, from, emailVal_, [idCol]);
       const pisga = colBy_(heads, isPisgaHead_);
+      const pay = colBy_(heads, function (x) { return x.indexOf('תשלום') > -1; }); // "סטטוס תשלום"
       const first = colBy_(heads, isFirstHead_), last = colBy_(heads, isLastHead_);
       let name = colBy_(heads, isNameHead_);
       if (name < 0 && first < 0) name = colByContent_(rows, from, hebVal_, [idCol, email, pisga]);
 
-      const out = [['ת"ז', 'שם', 'דוא"ל', 'פסגה']];
+      const out = [pay > -1 ? ['ת"ז', 'שם', 'דוא"ל', 'פסגה', 'סטטוס תשלום'] : ['ת"ז', 'שם', 'דוא"ל', 'פסגה']];
       for (let r = from; r < rows.length; r++) {
         const v = rows[r];
         const id = idVal_(v[idCol]);
         if (!id) continue;
         let nm = name > -1 ? String(v[name]).trim() : '';
         if (!nm) nm = [first > -1 ? v[first] : '', last > -1 ? v[last] : ''].join(' ').trim();
-        out.push([id, nm, email > -1 ? String(v[email]).trim() : '', pisga > -1 ? String(v[pisga]).trim() : '']);
+        const line = [id, nm, email > -1 ? String(v[email]).trim() : '', pisga > -1 ? String(v[pisga]).trim() : ''];
+        if (pay > -1) line.push(String(v[pay]).trim());
+        out.push(line);
       }
       if (out.length < 2) continue;
       const nwb = XLSX.utils.book_new();
@@ -688,13 +691,26 @@ fieldset:disabled label, fieldset:disabled input, fieldset:disabled button { opa
 
   /** הודעת הצלחה + כפתורי וואטסאפ והעתקה. */
   function showCreated(res) {
+    if (res.existing) {
+      // ההשתלמות כבר הייתה קיימת – רק עודכנה
+      const parts = ['<b>עודכנו הנתונים להשתלמות שקיימת במערכת</b> – "' + esc(res.courseName) + '" (קוד מצפן ' + esc(res.code) + ').'];
+      if (res.added) parts.push('נוספו ' + esc(res.added) + ' נרשמים חדשים.');
+      if (res.hasPay) parts.push('סטטוס התשלום עודכן.');
+      else parts.push('בקובץ אין עמודת "סטטוס תשלום", ולכן סטטוס התשלום לא עודכן.');
+      showResult('ok', '✔ ' + parts.join('<br>') + unpaidAlertHtml(res));
+      $('shareBox').style.display = 'none';
+      bindPayMail(res);
+      return;
+    }
     let note;
     if (res.linkSentTo === 'facilitator') note = 'מייל עם הקישור נשלח למנחה.';
     else if (res.linkSentTo === 'coordinator') note = 'לא הוזן מייל למנחה, ולכן הקישור נשלח אלייך במייל. אפשר גם לשלוח אותו למנחה מכאן:';
     else note = 'הקישור לא נשלח במייל' + (res.linkError ? ' (' + esc(res.linkError) + ')' : '') + '. יש לשלוח אותו למנחה מכאן:';
     showResult(res.linkSentTo === 'none' ? 'warn' : 'ok',
       '🎉 דוח הנוכחות להשתלמות "' + esc(res.courseName) + '" נוצר עם ' + esc(res.participantsCount) + ' משתתפים.<br>' +
-      note + '<br><a href="' + esc(res.appUrl) + '" target="_blank" dir="ltr">' + esc(res.appUrl) + '</a>');
+      note + '<br><a href="' + esc(res.appUrl) + '" target="_blank" dir="ltr">' + esc(res.appUrl) + '</a>' +
+      unpaidAlertHtml(res));
+    bindPayMail(res);
 
     shareText = 'שלום' + (res.facilitatorName ? ' ' + res.facilitatorName : '') + ',\n' +
       'זה הקישור לסימון נוכחות בהשתלמות "' + res.courseName + '" (קוד מצפן ' + res.code + '):\n' +
@@ -705,6 +721,36 @@ fieldset:disabled label, fieldset:disabled input, fieldset:disabled button { opa
     $('waBtn').textContent = ph ? 'שליחה בוואטסאפ למנחה' : 'שליחה בוואטסאפ';
     $('copyBtn').textContent = 'העתקת קישור';
     $('shareBox').style.display = 'block';
+  }
+
+  /* ---- התראה: מי לא הסדיר/ה תשלום + כפתור לשליחת מייל ---- */
+  function unpaidAlertHtml(res) {
+    if (!res.unpaidCount) return '';
+    const names = (res.unpaidNames || []).map(esc).join(', ');
+    return '<div class="msg warn" style="margin-top:12px">⚠ <b>' + names + '</b> ' +
+      (res.unpaidCount === 1 ? 'לא הסדיר/ה' : 'לא הסדירו') + ' את התשלום.' +
+      (res.toMail ? '<br><button type="button" id="payMailBtn" class="pg-btn secondary" style="margin-top:10px">לשליחת מייל התראה לחצו כאן</button>' +
+        '<div id="payMailMsg" style="margin-top:8px"></div>'
+        : '<br>כולם כבר קיבלו מייל התראה, או שאין להם מייל במערכת.') +
+      '</div>';
+  }
+  function bindPayMail(res) {
+    const btn = $('payMailBtn');
+    if (!btn) return;
+    btn.onclick = async function () {
+      btn.disabled = true;
+      btn.textContent = 'שולח...';
+      try {
+        const r = await api('sendPaymentEmails', { pwd: adminPwd, tabName: res.tabName });
+        btn.style.display = 'none';
+        $('payMailMsg').innerHTML = '✔ נשלחו ' + esc(r.sent) + ' מיילי התראה.' +
+          (r.noEmail ? ' ל-' + esc(r.noEmail) + ' אין מייל במערכת.' : '');
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = 'לשליחת מייל התראה לחצו כאן';
+        $('payMailMsg').innerHTML = esc(e.message);
+      }
+    };
   }
 
   async function copyLink() {
