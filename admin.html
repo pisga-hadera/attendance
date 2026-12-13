@@ -229,6 +229,7 @@ fieldset:disabled label, fieldset:disabled input, fieldset:disabled button { opa
     </div>
   </div>
 
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script>
   const API_URL = 'https://script.google.com/macros/s/AKfycbycWciCqw49AsA_DP1ctMYZPSzWs2LAYT0iuylTO9JY_td-LM6K_1AD7abUJ9GqTloT/exec';
   const LAST_COORD_KEY = 'pg_attendance_last_coord';
@@ -558,6 +559,57 @@ fieldset:disabled label, fieldset:disabled input, fieldset:disabled button { opa
     $('matzpenSpinner').style.display = 'none';
   }
 
+  /* ---- קריאת קובץ משתתפים בכל צורה: ת"ז / ת״ז / תז / ת.ז / תעודת זהות / מספר זהות ----
+     הקובץ מנורמל בדפדפן לטבלה אחת: ת"ז, שם, דוא"ל, פסגה – ורק אז נשלח לשרת. */
+  function normHead_(h) {
+    return String(h == null ? '' : h).toLowerCase()
+      .replace(/[\s"'`״׳.\-_:()]/g, '');
+  }
+  const HEAD_ALIASES = {
+    id:    ['תז', 'תעודתזהות', 'מספרזהות', 'מסזהות', 'זהות', 'מספרתז', 'id', 'idnumber'],
+    name:  ['שם', 'שםמלא', 'שםהמשתתף', 'שםמשתתף', 'שםהמשתלם', 'שםמשתלם', 'name', 'fullname'],
+    first: ['שםפרטי', 'firstname'],
+    last:  ['שםמשפחה', 'lastname'],
+    email: ['דואל', 'דוארלאקטרוני', 'דואראלקטרוני', 'מייל', 'אימייל', 'email', 'mail', 'כתובתמייל', 'כתובתדואל'],
+    pisga: ['פסגה', 'מרכזפסגה', 'שםפסגה', 'פסגהמשייכת']
+  };
+  function findCol_(heads, key) {
+    const al = HEAD_ALIASES[key];
+    for (let i = 0; i < heads.length; i++) if (al.indexOf(heads[i]) > -1) return i;
+    return -1;
+  }
+  async function normalizeParticipantsFile(file) {
+    const buf = await file.arrayBuffer();
+    let wb;
+    try { wb = XLSX.read(buf, { type: 'array' }); }
+    catch (e) { throw new Error('לא הצלחתי לפתוח את הקובץ. צריך קובץ אקסל (xlsx / xls) או CSV.'); }
+    for (const sn of wb.SheetNames) {
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: false, defval: '' });
+      // מחפשים את שורת הכותרות ב-15 השורות הראשונות (בייצוא מהמצפן יש לפעמים שורות מעל הטבלה)
+      for (let h = 0; h < Math.min(rows.length, 15); h++) {
+        const heads = rows[h].map(normHead_);
+        const c = { id: findCol_(heads, 'id'), name: findCol_(heads, 'name'), first: findCol_(heads, 'first'),
+                    last: findCol_(heads, 'last'), email: findCol_(heads, 'email'), pisga: findCol_(heads, 'pisga') };
+        if (c.id < 0) continue;
+        const out = [['ת"ז', 'שם', 'דוא"ל', 'פסגה']];
+        for (let r = h + 1; r < rows.length; r++) {
+          const v = rows[r];
+          const id = String(v[c.id] || '').replace(/\D/g, '');
+          if (!id) continue;
+          let name = c.name > -1 ? String(v[c.name]).trim() : '';
+          if (!name) name = [c.first > -1 ? v[c.first] : '', c.last > -1 ? v[c.last] : ''].join(' ').trim();
+          out.push([id, name, c.email > -1 ? String(v[c.email]).trim() : '', c.pisga > -1 ? String(v[c.pisga]).trim() : '']);
+        }
+        if (out.length < 2) throw new Error('נמצאה עמודת ת"ז, אבל אין בה מספרים. כדאי לבדוק שזה הקובץ הנכון.');
+        const nwb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(nwb, XLSX.utils.aoa_to_sheet(out), 'משתתפים');
+        const b64 = XLSX.write(nwb, { bookType: 'xlsx', type: 'base64' });
+        return { base64: b64, count: out.length - 1, noEmail: c.email < 0 };
+      }
+    }
+    throw new Error('לא מצאתי בקובץ עמודה של תעודת זהות (ת"ז / תז / ת.ז / תעודת זהות). כדאי לבדוק שזה קובץ המשתתפים מהמצפן.');
+  }
+
   function readFileAsBase64(file) {
     return new Promise(function (resolve, reject) {
       const reader = new FileReader();
@@ -586,11 +638,13 @@ fieldset:disabled label, fieldset:disabled input, fieldset:disabled button { opa
     $('submitSpinner').style.display = 'block';
     const file = fileInput.files[0];
     try {
-      const base64 = await readFileAsBase64(file);
+      const norm = await normalizeParticipantsFile(file);
       const res = await api('createCourseFromUpload', {
         pwd: adminPwd, code: code, name: name, coordName: coordName,
         facilitatorName: facName, facilitatorEmail: facEmail,
-        base64: base64, mimeType: file.type, fileName: file.name
+        base64: norm.base64,
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        fileName: 'participants.xlsx'
       });
       res.facPhone = facPhone;
       showCreated(res);
