@@ -559,55 +559,81 @@ fieldset:disabled label, fieldset:disabled input, fieldset:disabled button { opa
     $('matzpenSpinner').style.display = 'none';
   }
 
-  /* ---- קריאת קובץ משתתפים בכל צורה: ת"ז / ת״ז / תז / ת.ז / תעודת זהות / מספר זהות ----
+  /* ---- קריאת קובץ משתתפים בכל צורה ----
+     עמודת הת"ז נמצאת לפי הכותרת (כל כתיב שיש בו "זהות" / "תז" / id), ואם אין כותרת מתאימה –
+     לפי התוכן: העמודה שרוב התאים בה הם מספרים של 5–9 ספרות. אותו דבר לשם ולמייל.
      הקובץ מנורמל בדפדפן לטבלה אחת: ת"ז, שם, דוא"ל, פסגה – ורק אז נשלח לשרת. */
   function normHead_(h) {
-    return String(h == null ? '' : h).toLowerCase()
-      .replace(/[\s"'`״׳.\-_:()]/g, '');
+    return String(h == null ? '' : h).toLowerCase().replace(/[\s"'`״׳.\-_:()\/\\]/g, '');
   }
-  const HEAD_ALIASES = {
-    id:    ['תז', 'תעודתזהות', 'מספרזהות', 'מסזהות', 'זהות', 'מספרתז', 'id', 'idnumber'],
-    name:  ['שם', 'שםמלא', 'שםהמשתתף', 'שםמשתתף', 'שםהמשתלם', 'שםמשתלם', 'name', 'fullname'],
-    first: ['שםפרטי', 'firstname'],
-    last:  ['שםמשפחה', 'lastname'],
-    email: ['דואל', 'דוארלאקטרוני', 'דואראלקטרוני', 'מייל', 'אימייל', 'email', 'mail', 'כתובתמייל', 'כתובתדואל'],
-    pisga: ['פסגה', 'מרכזפסגה', 'שםפסגה', 'פסגהמשייכת']
-  };
-  function findCol_(heads, key) {
-    const al = HEAD_ALIASES[key];
-    for (let i = 0; i < heads.length; i++) if (al.indexOf(heads[i]) > -1) return i;
-    return -1;
+  function isIdHead_(h)    { return h.indexOf('זהות') > -1 || /(^|מס|מספר)תז$/.test(h) || h === 'id' || h === 'idnumber' || h === 'tz'; }
+  function isEmailHead_(h) { return /דואל|דוארלאקטרוני|דואראלקטרוני|מייל|email|mail/.test(h); }
+  function isPisgaHead_(h) { return h.indexOf('פסגה') > -1 || h.indexOf('פסג') === 0; }
+  function isFirstHead_(h) { return h === 'שםפרטי' || h === 'firstname'; }
+  function isLastHead_(h)  { return h === 'שםמשפחה' || h === 'lastname'; }
+  function isNameHead_(h)  { return (h.indexOf('שם') === 0 && !isFirstHead_(h) && !isLastHead_(h) && h.indexOf('פסג') < 0 && h.indexOf('השתלמות') < 0 && h.indexOf('קורס') < 0) || h === 'name' || h === 'fullname'; }
+  function idVal_(v)    { const d = String(v == null ? '' : v).replace(/[\s\-]/g, ''); return /^\d{5,9}$/.test(d) ? d : ''; }
+  function emailVal_(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v).trim()); }
+  function hebVal_(v)   { const t = String(v).trim(); return /[֐-׿]/.test(t) && !/\d/.test(t) && t.length > 1; }
+
+  function colBy_(heads, test) { for (let i = 0; i < heads.length; i++) if (test(heads[i])) return i; return -1; }
+  function colByContent_(rows, from, test, skip) {
+    let best = -1, bestN = 0;
+    const width = rows.reduce(function (m, r) { return Math.max(m, r.length); }, 0);
+    for (let c = 0; c < width; c++) {
+      if (skip.indexOf(c) > -1) continue;
+      let n = 0;
+      for (let r = from; r < rows.length; r++) if (test(rows[r][c])) n++;
+      if (n > bestN) { bestN = n; best = c; }
+    }
+    return bestN >= 2 ? best : -1;
   }
+
   async function normalizeParticipantsFile(file) {
     const buf = await file.arrayBuffer();
     let wb;
     try { wb = XLSX.read(buf, { type: 'array' }); }
     catch (e) { throw new Error('לא הצלחתי לפתוח את הקובץ. צריך קובץ אקסל (xlsx / xls) או CSV.'); }
+    let firstHeads = '';
     for (const sn of wb.SheetNames) {
       const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: false, defval: '' });
-      // מחפשים את שורת הכותרות ב-15 השורות הראשונות (בייצוא מהמצפן יש לפעמים שורות מעל הטבלה)
-      for (let h = 0; h < Math.min(rows.length, 15); h++) {
-        const heads = rows[h].map(normHead_);
-        const c = { id: findCol_(heads, 'id'), name: findCol_(heads, 'name'), first: findCol_(heads, 'first'),
-                    last: findCol_(heads, 'last'), email: findCol_(heads, 'email'), pisga: findCol_(heads, 'pisga') };
-        if (c.id < 0) continue;
-        const out = [['ת"ז', 'שם', 'דוא"ל', 'פסגה']];
-        for (let r = h + 1; r < rows.length; r++) {
-          const v = rows[r];
-          const id = String(v[c.id] || '').replace(/\D/g, '');
-          if (!id) continue;
-          let name = c.name > -1 ? String(v[c.name]).trim() : '';
-          if (!name) name = [c.first > -1 ? v[c.first] : '', c.last > -1 ? v[c.last] : ''].join(' ').trim();
-          out.push([id, name, c.email > -1 ? String(v[c.email]).trim() : '', c.pisga > -1 ? String(v[c.pisga]).trim() : '']);
-        }
-        if (out.length < 2) throw new Error('נמצאה עמודת ת"ז, אבל אין בה מספרים. כדאי לבדוק שזה הקובץ הנכון.');
-        const nwb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(nwb, XLSX.utils.aoa_to_sheet(out), 'משתתפים');
-        const b64 = XLSX.write(nwb, { bookType: 'xlsx', type: 'base64' });
-        return { base64: b64, count: out.length - 1, noEmail: c.email < 0 };
+      if (!rows.length) continue;
+      // 1. שורת כותרות: הראשונה (מתוך 15) שיש בה עמודת ת"ז לפי הכותרת
+      let h = -1, idCol = -1;
+      for (let i = 0; i < Math.min(rows.length, 15); i++) {
+        const c = colBy_(rows[i].map(normHead_), isIdHead_);
+        if (c > -1) { h = i; idCol = c; break; }
       }
+      // 2. אין כותרת מתאימה – לפי התוכן
+      if (idCol < 0) {
+        idCol = colByContent_(rows, 0, idVal_, []);
+        if (idCol < 0) { if (!firstHeads) firstHeads = rows[0].filter(String).join(' | '); continue; }
+        for (let i = 0; i < rows.length; i++) if (idVal_(rows[i][idCol])) { h = i - 1; break; }
+      }
+      const heads = h > -1 ? rows[h].map(normHead_) : [];
+      const from = h + 1;
+      let email = colBy_(heads, isEmailHead_);
+      if (email < 0) email = colByContent_(rows, from, emailVal_, [idCol]);
+      const pisga = colBy_(heads, isPisgaHead_);
+      const first = colBy_(heads, isFirstHead_), last = colBy_(heads, isLastHead_);
+      let name = colBy_(heads, isNameHead_);
+      if (name < 0 && first < 0) name = colByContent_(rows, from, hebVal_, [idCol, email, pisga]);
+
+      const out = [['ת"ז', 'שם', 'דוא"ל', 'פסגה']];
+      for (let r = from; r < rows.length; r++) {
+        const v = rows[r];
+        const id = idVal_(v[idCol]);
+        if (!id) continue;
+        let nm = name > -1 ? String(v[name]).trim() : '';
+        if (!nm) nm = [first > -1 ? v[first] : '', last > -1 ? v[last] : ''].join(' ').trim();
+        out.push([id, nm, email > -1 ? String(v[email]).trim() : '', pisga > -1 ? String(v[pisga]).trim() : '']);
+      }
+      if (out.length < 2) continue;
+      const nwb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(nwb, XLSX.utils.aoa_to_sheet(out), 'משתתפים');
+      return { base64: XLSX.write(nwb, { bookType: 'xlsx', type: 'base64' }), count: out.length - 1, noEmail: email < 0 };
     }
-    throw new Error('לא מצאתי בקובץ עמודה של תעודת זהות (ת"ז / תז / ת.ז / תעודת זהות). כדאי לבדוק שזה קובץ המשתתפים מהמצפן.');
+    throw new Error('לא מצאתי בקובץ מספרי תעודת זהות.' + (firstHeads ? ' הכותרות בקובץ: ' + firstHeads : ''));
   }
 
   function readFileAsBase64(file) {
