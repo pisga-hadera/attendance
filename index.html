@@ -260,7 +260,7 @@ button.pg-btn.primary:disabled { opacity:.55; cursor:default; }
     const dateInput = $('sessionDate');
     const myReq = ++dateReqId;
     if (sel.value === '') {
-      // מפגש חדש - תאריך של היום, אפשר לערוך, הכל ריק ודורש סימון מחדש
+      // מפגש חדש - תאריך של היום, אפשר לערוך. כולם מתחילים כ"נעדר/ת", והמנחה מסמן/ת רק את הנוכחים
       dateInput.value = todayStrGlobal;
       dateInput.readOnly = false;
       resetAllMarks({});
@@ -283,15 +283,15 @@ button.pg-btn.primary:disabled { opacity:.55; cursor:default; }
     }
   }
 
-  /** מאפסת/ממלאת את כל כפתורי הסימון לפי מפה של {k: 'V'|'X'|''} (ריק = עדיין לא סומן). */
+  /** ממלאת את כל כפתורי הסימון לפי מפה של {k: 'V'|'X'}. מי שאין לו סימון – נעדר/ת כברירת מחדל. */
   function resetAllMarks(marksMap) {
     attendance = {};
     document.querySelectorAll('.row').forEach(function (row) {
       const pBtn = row.querySelector('button.present');
       const aBtn = row.querySelector('button.absent');
       const k = pBtn.dataset.k;
-      const mark = marksMap[k] || '';
-      if (mark) attendance[k] = mark;
+      const mark = marksMap[k] === 'V' ? 'V' : 'X';
+      attendance[k] = mark;
       pBtn.classList.toggle('on', mark === 'V');
       aBtn.classList.toggle('on', mark === 'X');
     });
@@ -312,16 +312,12 @@ button.pg-btn.primary:disabled { opacity:.55; cursor:default; }
   }
 
   function updateProgress() {
-    const markedCount = Object.keys(attendance).length;
+    const present = Object.keys(attendance).filter(function (k) { return attendance[k] === 'V'; }).length;
     const note = $('progressNote');
     const btn = $('submitAttBtn');
-    if (markedCount < totalParticipants) {
-      note.textContent = 'סומנו ' + markedCount + ' מתוך ' + totalParticipants + ' - יש לסמן את כולם לפני השליחה';
-      btn.disabled = true;
-    } else {
-      note.textContent = 'כל ' + totalParticipants + ' המשתתפים סומנו ✔';
-      btn.disabled = false;
-    }
+    note.textContent = 'נוכחים: ' + present + ' מתוך ' + totalParticipants +
+      (present < totalParticipants ? ' · כל מי שלא סומן/ה "נוכח/ת" יישמר/תישמר כנעדר/ת' : ' ✔');
+    btn.disabled = false;
   }
 
   async function submitAtt() {
