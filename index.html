@@ -372,7 +372,8 @@ button.pg-btn.primary:disabled { opacity:.55; cursor:default; }
       $('attMsg').innerHTML =
         '<div class="msg ok">🎉 הנוכחות נשמרה: ' + esc(res.presentCount) + ' מתוך ' + esc(res.totalCount) +
         ' נוכחים. קובץ למצפן נשלח לרכז, והודעות נשלחו אוטומטית לנעדרים.' +
-        (res.paymentReminders ? ' נשלחו ' + esc(res.paymentReminders) + ' תזכורות על דמי השתלמות.' : '') + '</div>';
+        (res.paymentReminders ? ' נשלחו ' + esc(res.paymentReminders) + ' תזכורות על דמי השתלמות.' : '') +
+        (res.fixDates && res.fixDates.length ? ' לרכז/ת נשלחו קבצי תיקון למצפן עבור מי שסומן/ה "שולם" (' + res.fixDates.map(esc).join(', ') + ').' : '') + '</div>';
     } catch (e) {
       $('submitSpinner').style.display = 'none';
       $('submitAttBtn').disabled = false;
